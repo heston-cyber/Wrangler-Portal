@@ -1,23 +1,23 @@
-// Dragging on Marketing › Calendar (MK3), with a mouse or pen: a post from a day or from Unscheduled onto another day, or
-// onto an hour of the week. A finger opens the post instead (the page still scrolls), and "Pick a date" and the post's
-// own page do the same by hand. Any element with data-cal-day takes a drop; with data-cal-hour too, the height in it is
-// the time (that many pixels an hour, from midnight).
+// Dragging on Marketing › Calendar (MK3), with a mouse or pen: a post from Unscheduled onto a day of the calendar, or onto
+// an hour of the week. A finger opens the post instead (the page still scrolls), and "Pick a date" does the same by hand.
+// Any element with data-cal-day takes a drop; with data-cal-hour too, the height in it is the time (that many pixels an
+// hour, from midnight). The one under the pointer gets data-cal-over.
 import { useEffect, useRef, useState } from "react";
 import { nowLocal, snap15, toHHMM } from "../../production/calendarModel";
 import { planDrop, type To } from "./model";
 import type { Row } from "../planner/parts";
 
-export type Drop = To & { timed: boolean };
-export type Dragging = { post: Row; tray: boolean; x: number; y: number; over: Drop | null; no: string | null };
-type Held = { post: Row; tray: boolean; x0: number; y0: number; grab: number; moved: boolean };
+export type Dragging = { post: Row; x: number; y: number; over: To | null; no: string | null };
+type Held = { post: Row; x0: number; y0: number; moved: boolean };
 
-/** Where the pointer is, as a day and (over the hours) a time. `grab`: how far down its block it was picked up. */
-function dropAt(x: number, y: number, grab: number): Drop | null {
-  const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-cal-day]");
+/** The day under the pointer, also when something on it is on top. */
+const dayUnder = (x: number, y: number) => document.elementsFromPoint(x, y).map((e) => e.closest<HTMLElement>("[data-cal-day]")).find((e) => !!e) ?? null;
+/** Where that is, as a day and (over the hours) a time. */
+function dropAt(el: HTMLElement | null, y: number): To | null {
   if (!el) return null;
   const hour = Number(el.dataset.calHour ?? 0);
-  const time = hour ? toHHMM(Math.max(0, Math.min(23 * 60 + 45, snap15(((y - grab - el.getBoundingClientRect().top) / hour) * 60)))) : null;
-  return { day: el.dataset.calDay!, time, timed: hour > 0, loose: el.dataset.calLoose !== undefined };
+  const time = hour ? toHHMM(Math.max(0, Math.min(23 * 60 + 45, snap15(((y - el.getBoundingClientRect().top) / hour) * 60)))) : null;
+  return { day: el.dataset.calDay!, time, loose: el.dataset.calLoose !== undefined };
 }
 
 /** The browser follows a drag's last pointerup with a click, at once. That one opens nothing; the next click is the person's
@@ -28,7 +28,7 @@ function noClickNow() {
   setTimeout(() => window.removeEventListener("click", stop, true), 30);
 }
 
-export function useCalendarDrag(onDrop: (post: Row, tray: boolean, to: Drop) => void) {
+export function useCalendarDrag(onDrop: (post: Row, to: To) => void) {
   const [dr, setDr] = useState<Dragging | null>(null);
   const held = useRef<Held | null>(null), last = useRef<Dragging | null>(null), done = useRef(onDrop);
   done.current = onDrop;
@@ -36,12 +36,15 @@ export function useCalendarDrag(onDrop: (post: Row, tray: boolean, to: Drop) => 
   useEffect(() => {
     if (!on) return;
     const at = { x: 0, y: 0 };
+    let lit: HTMLElement | null = null;
+    const light = (el: HTMLElement | null) => { if (el === lit) return; lit?.removeAttribute("data-cal-over"); el?.setAttribute("data-cal-over", ""); lit = el; };
     const see = (d: Dragging | null) => { last.current = d; setDr(d); };
     const look = () => {
       const h = held.current!;
-      const over = dropAt(at.x, at.y, h.grab);
-      const plan = over && planDrop(h.post, h.tray, over, nowLocal());
-      see({ post: h.post, tray: h.tray, ...at, over, no: plan && "no" in plan ? plan.no : null });
+      const el = dayUnder(at.x, at.y), over = dropAt(el, at.y);
+      const plan = over && planDrop(h.post, true, over, nowLocal()), no = plan && "no" in plan ? plan.no : null;
+      light(no ? null : el);
+      see({ post: h.post, ...at, over, no });
     };
     const move = (e: PointerEvent) => {
       const h = held.current!;
@@ -50,12 +53,12 @@ export function useCalendarDrag(onDrop: (post: Row, tray: boolean, to: Drop) => 
       h.moved = true;
       look();
     };
-    const end = () => { held.current = null; see(null); setOn(false); };
+    const end = () => { held.current = null; light(null); see(null); setOn(false); };
     const up = () => {
       const h = held.current!, d = last.current;
       if (h.moved) noClickNow(); // letting go over a post isn't a click on it
       end();
-      if (h.moved && d?.over) done.current(h.post, h.tray, d.over);
+      if (h.moved && d?.over) done.current(h.post, d.over);
     };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (held.current?.moved) window.addEventListener("pointerup", noClickNow, { once: true, capture: true }); end(); } };
     // Near the top or bottom of the hours, they scroll by themselves.
@@ -66,12 +69,12 @@ export function useCalendarDrag(onDrop: (post: Row, tray: boolean, to: Drop) => 
       if (by) { box!.scrollTop += by; look(); }
     }, 30);
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", end); window.addEventListener("keydown", key, true); window.addEventListener("blur", end);
-    return () => { clearInterval(roll); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); window.removeEventListener("blur", end); };
+    return () => { light(null); clearInterval(roll); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); window.removeEventListener("blur", end); };
   }, [on]);
-  const grab = (post: Row, tray = false) => (e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || e.pointerType === "touch" || e.metaKey || e.ctrlKey || e.shiftKey || post.status === "posted") return;
+  const grab = (post: Row) => (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || e.pointerType === "touch" || e.metaKey || e.ctrlKey || e.shiftKey) return;
     if ((e.target as HTMLElement).closest("button")) return; // "Pick a date" on the card
-    held.current = { post, tray, x0: e.clientX, y0: e.clientY, grab: tray ? 0 : e.clientY - e.currentTarget.getBoundingClientRect().top, moved: false };
+    held.current = { post, x0: e.clientX, y0: e.clientY, moved: false };
     setOn(true);
   };
   return { dr, grab };

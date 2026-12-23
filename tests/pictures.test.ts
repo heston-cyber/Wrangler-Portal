@@ -244,6 +244,78 @@ describe("Pictures (C-153): linked to anything", () => {
     expect((await find("launch")).filter((k: string) => k === "task" || k === "shoot")).toEqual([]);
   });
 
+  // ---------- C-184: the Gallery ----------
+
+  const lib = (who: any, a: Record<string, unknown>) => who.query(api.pictures.library, a);
+  test("G1 a picture shows under the project and client of what it's on, through its folder too; the rest are loose", async () => {
+    const w = await world(), all = await things(w), acme = await w.t.run(async (ctx) => (await ctx.db.get(w.p))!.clientId);
+    expect(acme).toBeTruthy();
+    const f = await w.heston.mutation(api.pictures.addFolder, { name: "Lobby" }), inIt = await save(w, w.heston, { folderId: f, name: "In the folder" });
+    const shot = await save(w, w.heston, { name: "On a shoot", tool: "planner", to: { kind: "shoot", id: w.shoot } }), client = await save(w, w.heston, { name: "On the client", to: { kind: "client", id: acme } });
+    const place = await save(w, w.heston, { name: "On a place", to: { kind: "place", id: all.place } }), alone = await save(w, w.heston, { name: "Alone" });
+    expect(names(await lib(w.heston, { projectId: w.p }))).toEqual(["On a shoot"]);
+    await w.heston.mutation(api.pictureLinks.link, { folderId: f, ids: [inIt], kind: "creativeDoc", itemId: all.creativeDoc }); // the folder, and one in it by itself: shows once
+    expect(names(await lib(w.heston, { projectId: w.p }))).toEqual(["In the folder", "On a shoot"]);
+    const c = await lib(w.heston, { clientId: acme });
+    expect(names(c)).toEqual(["In the folder", "On a shoot", "On the client"]); expect(c.group).toMatchObject({ kind: "client", _id: acme }); expect(c.next).toBeNull();
+    const loose = await lib(w.heston, { loose: true });
+    expect(loose.pictures.map((p: any) => p._id).sort()).toEqual([place, alone].sort());
+    const g = await w.heston.query(api.pictures.groups, {});
+    expect(g.projects).toEqual([]); expect(g.clients).toMatchObject([{ _id: acme, projects: [{ _id: w.p }] }]); expect(g.clients[0].cover).toBeTruthy(); expect(g.clients[0].projects[0].cover).toBeTruthy();
+    await w.heston.mutation(api.pictureLinks.unlink, { id: shot, kind: "shoot", itemId: w.shoot }); await w.heston.mutation(api.pictureLinks.unlink, { id: client, kind: "client", itemId: acme });
+    expect(names(await lib(w.heston, { clientId: acme }))).toEqual(["In the folder"]);
+    expect((await lib(w.heston, { loose: true })).pictures).toHaveLength(4);
+  });
+
+  test("G2 a group and the loose ones come a page at a time, each once, also when many were taken in the same moment", async () => {
+    const w = await world(), f = await w.heston.mutation(api.pictures.addFolder, { name: "Lots" });
+    await w.t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(new Blob(["x"]));
+      const put = (i: number, more: Record<string, unknown>) => ctx.db.insert("pictures", { businessId: w.A, by: "H", key: `bulk-picture-${i}`, tool: "meter", name: `B${i}`, facts: [], at: 5000 + (i % 3), storageId, size: 1, w: 1, h: 1, createdAt: 0, ...more } as never);
+      for (let i = 0; i < 90; i++) await put(i, { folderId: f });
+      for (let i = 90; i < 160; i++) await ctx.db.insert("pictureLinks", { businessId: w.A, pictureId: await put(i, {}) as never, kind: "project", itemId: w.p, createdAt: 0 });
+      for (let i = 160; i < 230; i++) await put(i, {});
+      await ctx.db.insert("pictureLinks", { businessId: w.A, folderId: f as never, kind: "shoot", itemId: w.shoot, createdAt: 0 });
+      await ctx.db.patch(f as Id<"pictureFolders">, { count: 90 });
+    });
+    const walk = async (a: Record<string, unknown>) => { const got: any[] = []; let cursor: string | null = null, n = 0; do { const r: any = await lib(w.heston, { ...a, cursor }); got.push(...r.pictures); cursor = r.next; } while (cursor && ++n < 20); return got; };
+    for (const [a, many] of [[{ projectId: w.p }, 160], [{ loose: true }, 70]] as const) {
+      const got = await walk(a);
+      expect(got).toHaveLength(many); expect(new Set(got.map((p) => p._id)).size).toBe(many); expect(got.every((p, i) => !i || got[i - 1].at >= p.at)).toBe(true);
+    }
+  });
+
+  test("G3 a client's name and its pictures' place there are for whoever has Clients; a private note never counts", async () => {
+    const w = await world(), acme = await w.t.run(async (ctx) => (await ctx.db.get(w.p))!.clientId);
+    const a = await save(w, w.heston, { to: { kind: "shoot", id: w.shoot } }), b = await save(w, w.heston, { to: { kind: "client", id: acme } }), all = await things(w), c = await save(w, w.heston, { to: { kind: "task", id: all.task } });
+    const shoots = await teamUser(w, "shoots@wranglerproductions.com", ["shoots"]), both = await teamUser(w, "both@wranglerproductions.com", ["shoots", "clients"]);
+    const g = await shoots.query(api.pictures.groups, {});
+    expect(g.clients).toEqual([]); expect(g.projects).toMatchObject([{ _id: w.p }]);
+    expect(await lib(shoots, { clientId: acme })).toBeNull();
+    expect((await lib(shoots, { projectId: w.p })).pictures.map((p: any) => p._id)).toEqual([a]); // the board item isn't theirs to see
+    expect((await lib(shoots, { loose: true })).pictures.map((p: any) => p._id).sort()).toEqual([b, c].sort());
+    expect((await lib(both, { clientId: acme })).pictures.map((p: any) => p._id).sort()).toEqual([a, b].sort());
+    const note = await save(w, w.heston, { to: { kind: "note", id: all.note } });
+    expect((await lib(w.heston, { loose: true })).pictures.map((p: any) => p._id)).toEqual([note]);
+  });
+
+  test("G4 another business, a client and crew get no groups; another business's client or project answers like none", async () => {
+    const w = await world(), acme = await w.t.run(async (ctx) => (await ctx.db.get(w.p))!.clientId), c = await crew(w, "crew@crew.example", "accepted");
+    await save(w, w.heston, { to: { kind: "project", id: w.p } });
+    expect(await w.boss.query(api.pictures.groups, {})).toEqual({ clients: [], projects: [] });
+    for (const a of [{ projectId: w.p }, { clientId: acme }]) expect(await lib(w.boss, a)).toBeNull();
+    for (const who of [w.maya, c]) { await expect(who.query(api.pictures.groups, {})).rejects.toThrow(); await expect(lib(who, { projectId: w.p })).rejects.toThrow(); }
+    expect(await lib(w.heston, { projectId: "nope" })).toBeNull();
+  });
+
+  test("G5 the switch for sending by themselves is one yes or no, kept with the account", async () => {
+    const w = await world();
+    expect((await w.heston.query(api.prefs.mine, {})).gallery).toBeUndefined();
+    await w.heston.mutation(api.prefs.set, { key: "gallery", value: { auto: false } });
+    expect((await w.heston.query(api.prefs.mine, {})).gallery).toEqual({ auto: false });
+    for (const value of [null, true, {}, { auto: "no" }, { auto: true, more: 1 }]) await expect(w.heston.mutation(api.prefs.set, { key: "gallery", value })).rejects.toThrow("can't be saved");
+  });
+
   test("L6 when the thing is deleted its links go and the pictures stay", async () => {
     const w = await world(), all = await things(w), a = await save(w, w.heston);
     const gone = { task: api.work.remove, place: api.places.remove, note: api.workNotes.remove, meeting: api.meetings.remove, todoList: api.work.removeList, canvas: api.canvas.remove, creativeDoc: api.creative.removeDoc, shotList: api.shotLists.remove } as const;

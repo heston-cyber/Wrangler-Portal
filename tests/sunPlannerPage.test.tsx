@@ -28,8 +28,8 @@ afterEach(() => { act(() => root.unmount()); box.remove(); });
 const show = (x: ReactNode) => act(async () => root.render(x));
 
 describe("Sun Planner's page", () => {
-  it("is in the menu under Production tools, for those who have Shoots", () => {
-    const tools = ownerItems().main.find((i) => i.label === "Production tools")!;
+  it("is in the menu under Scout tools, for those who have Shoots", () => {
+    const tools = ownerItems().main.find((i) => i.label === "Scout tools")!;
     expect(tools.layerHas!("/production/sun")).toBe(true);
     expect(tools.layer!.filter((x) => x.match("/production/sun")).map((x) => x.label)).toEqual(["Sun Planner"]);
     expect(subIcon("/production/sun")).toBe("cloud-sun");

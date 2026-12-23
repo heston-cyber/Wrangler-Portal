@@ -79,6 +79,6 @@ export async function eventRenamed(ctx: MutationCtx, biz: Biz, e: { calendarId: 
 export async function eventNeverMade(ctx: MutationCtx, biz: Biz, e: { calendarId: string; googleId: string }) {
   for (const m of await meetingsOf(ctx, biz, e)) await ctx.db.patch(m._id, { event: undefined });
 }
-/** Every meeting on an added account's calendars (their ids start with it, calendarAccounts.calKey), a page at a time. */
+/** Every meeting on an added account's calendars (their ids start with it, lib/gcal calKey), a page at a time. */
 export const onAccount = (ctx: MutationCtx, biz: Biz, accountId: Id<"calendarAccounts">, cursor: string | null) =>
   ctx.db.query("meetings").withIndex("by_event", (q) => q.eq("businessId", biz).gte("event.calendarId", `acct:${accountId}:`).lt("event.calendarId", `acct:${accountId}:\uffff`)).paginate({ cursor, numItems: 100 });

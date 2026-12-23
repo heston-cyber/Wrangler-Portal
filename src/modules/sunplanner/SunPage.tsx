@@ -1,12 +1,14 @@
 // C-168, Sun Planner (Heston, Dec 23: "Approve, one sun planner"): where the shadows fall for a place, a day and a time,
-// inside Production tools. It opens on a saved view (?view=), a shoot (?shoot=) or a saved place (?place=); a spot itself
+// inside Scout tools. It opens on a saved view (?view=), a shoot (?shoot=) or a saved place (?place=); a spot itself
 // never goes in the address. "It passes when a view saved on the computer opens the same for the crew."
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import { errText } from "../../lib/errText";
+import { savePictureTo } from "../../lib/pictures";
 import { linkProps, navigate, useLocation } from "../../lib/router";
+import { uploadToStorage } from "../docs/pages/common";
 import { usePerms } from "../../lib/teamAccess";
 import { Sep, TopBar } from "../../shell/Shell";
 import { Icon } from "../../ui/Icon";
@@ -32,7 +34,7 @@ export default function SunPage() {
   const area = useAction(api.sunPlanner.area), find = useAction(api.sunPlanner.find), saveView = useMutation(api.sunPlanner.saveView), rename = useMutation(api.sunPlanner.renameView), remove = useMutation(api.sunPlanner.deleteView);
   const [toast, show] = useToast(), [ask, asking] = useConfirm(), owner = usePerms().role === "owner";
   const { now, busy, error, open, close, setNow } = useOpening<On>(), handle = useRef<Handle>(null) as { current: Handle | null };
-  const [changed, setChanged] = useState(false), [saving, setSaving] = useState(false), [dialog, setDialog] = useState<"new" | "name" | null>(null), [looking, setLooking] = useState(false), [said, setSaid] = useState("");
+  const [changed, setChanged] = useState(false), [saving, setSaving] = useState(false), [snapping, setSnapping] = useState(false), [dialog, setDialog] = useState<"new" | "name" | null>(null), [looking, setLooking] = useState(false), [said, setSaid] = useState("");
   const places = useMemo<SavedPlace[]>(() => (list ?? []).flatMap((p) => (p.lat !== null && p.lng !== null ? [{ id: p._id, name: p.name, address: p.address, lat: p.lat, lng: p.lng }] : [])), [list]);
   const view = views?.find((v) => v.id === now?.on.view) ?? null, shoot = view ? view.shoot : now?.on.shoot ?? (from && !now ? from : null);
 
@@ -90,6 +92,17 @@ export default function SunPage() {
       if (id !== now?.on.view) { setNow((x) => x && { ...x, on: { ...x.on, view: id } }); address(id); }
     } catch (e) { show(errText(e)); } finally { setSaving(false); }
   };
+  // C-184: to the Gallery, and on the shoot when this is one's.
+  const pictureUrl = useMutation(api.pictures.uploadUrl), pictureSave = useMutation(api.pictures.save);
+  const snap = async () => {
+    if (!handle.current || snapping) return;
+    setSnapping(true);
+    try {
+      const { name, facts, at, ...p } = await handle.current.picture(view?.name);
+      await savePictureTo(p, { tool: "planner" as const, name, facts, at }, { url: () => pictureUrl({}), put: uploadToStorage, save: (a) => pictureSave({ ...a, ...(shoot ? { to: { kind: "shoot" as const, id: shoot.id } } : {}) }) });
+      show(shoot ? `Saved to the Gallery and ${shoot.name}.` : "Saved to the Gallery.");
+    } catch (e) { show(errText(e)); } finally { setSnapping(false); }
+  };
   const trash = async (v: Saved) => {
     if (!(await ask({ title: `Delete ${v.name}?`, body: v.shoot ? "It goes from the shoot too, so its crew can't open it any more." : "It goes for the whole team.", yes: "Delete", danger: true }))) return;
     try { await remove({ id: v.id }); show("Deleted."); if (now?.on.view === v.id) navigate(PAGE); } catch (e) { show(errText(e)); }
@@ -109,7 +122,7 @@ export default function SunPage() {
 
   return (
     <>
-      <TopBar><a {...linkProps("/production/tools")}>Production tools</a><Sep />{now ? <><a {...linkProps(PAGE)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); if (location.search) navigate(PAGE); else close(); }}>Sun Planner</a>{view && <><Sep /><span className="here">{view.name}</span></>}</> : <span className="here">Sun Planner</span>}</TopBar>
+      <TopBar><a {...linkProps("/production/tools")}>Scout tools</a><Sep />{now ? <><a {...linkProps(PAGE)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); if (location.search) navigate(PAGE); else close(); }}>Sun Planner</a>{view && <><Sep /><span className="here">{view.name}</span></>}</> : <span className="here">Sun Planner</span>}</TopBar>
       {now ? (
         <MapRoom>
           <MapView key={now.n} area={now.area} start={now.start} marks={shoot} title="Your spot" handle={handle} onTouch={() => setChanged(true)} show={show} search={finder(false)}
@@ -120,6 +133,7 @@ export default function SunPage() {
               <div className="sun-acts">
                 {view && <Button size="sm" variant="primary" loading={saving && !dialog} disabled={!changed} onClick={() => void save({ id: view.id, name: view.name })}>{changed ? "Save" : "Saved"}</Button>}
                 <Button size="sm" variant={view ? "secondary" : "primary"} onClick={() => setDialog("new")}>{view ? "Save as new" : "Save this view"}</Button>
+                <Button size="sm" icon="image" loading={snapping} onClick={() => void snap()}>Save picture</Button>
               </div>
             </div>} />
           {waiting && <div className="sun-over">{waiting}</div>}

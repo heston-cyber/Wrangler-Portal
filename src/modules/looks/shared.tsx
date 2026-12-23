@@ -105,7 +105,7 @@ export function PickStill({ now, onPick, onClose, show }: { now: string | null; 
       <div className="lut-pick">
         <UploadButton up={up} label="Upload a still" />
         {first?.pictures.length === 0 ? <EmptyState icon="image" title="No pictures yet." body="Upload a still, or save one in the phone's Viewfinder." /> : <div className="lkp-list pic-pick"><div className="pic-grid small">
-          <LibraryPages pages={pages} onMore={() => setPages(pages + 1)} onShown={seen.put} render={(p) => <Tile key={p._id} p={p} picked={p._id === now} onOpen={() => { const s = stillOf(p); if (s) { onPick(s); onClose(); } }} />} />
+          <LibraryPages which={{}} pages={pages} onMore={() => setPages(pages + 1)} onShown={seen.put} render={(p) => <Tile key={p._id} p={p} picked={p._id === now} onOpen={() => { const s = stillOf(p); if (s) { onPick(s); onClose(); } }} />} />
         </div></div>}
       </div>
     </Modal>

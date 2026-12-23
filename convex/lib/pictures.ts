@@ -18,7 +18,7 @@ import { tidyName } from "./noteBody";
 
 export type Ctx = QueryCtx | MutationCtx;
 export type Picture = Doc<"pictures">;
-export const TOOLS = ["viewfinder", "meter", "sun", "upload"] as const;
+export const TOOLS = ["viewfinder", "meter", "sun", "planner", "upload"] as const; // planner: Sun Planner and its shadow map (C-184)
 /** The most pictures one call changes (each is a few reads and writes). */
 export const STEP = 20;
 /** Fewer when they're deleted: each is two files, their owner rows, its links and itself. */
@@ -187,6 +187,104 @@ export async function findTargets(ctx: Ctx, me: Me, q: string, only: TargetKind 
     }
   }
   return out;
+}
+
+// ---------- C-184 (Heston, Dec 23): the Gallery "organized in folders and projects and clients" ----------
+// A picture belongs to a project or a client through what it (or its folder) is linked to: the thing itself, or a shoot,
+// board item, canvas, shot list, creative doc or to-do list of that project. Nothing new is stored, so filing a picture is
+// linking it. The rule for who may see a link (canKind) holds here too; private notes and meetings never count.
+
+const FILED: readonly TargetKind[] = ["client", "project", "shoot", "task", "canvas", "shotList", "creativeDoc", "todoList"];
+/** The newest links looked through. */
+const SCAN = 3000;
+export type Group = { clientId: Id<"clients"> } | { projectId: Id<"projects"> };
+type Home = { client: Doc<"clients"> | null; project: Doc<"projects"> | null };
+
+async function homeOf(ctx: Ctx, me: Me, l: { kind: string; itemId: string }, memo: Map<string, unknown>): Promise<Home | null> {
+  const k = l.kind as TargetKind;
+  if (!FILED.includes(k) || !canKind(me, k)) return null;
+  const once = async <T,>(key: string, read: () => Promise<T>): Promise<T> => { if (!memo.has(key)) memo.set(key, await read()); return memo.get(key) as T; };
+  return await once(`home:${k}:${l.itemId}`, async () => {
+    const table = TARGETS[k].table, id = ctx.db.normalizeId(table, l.itemId), d = id ? ((await ctx.db.get(table, id)) as Row | null) : null;
+    if (!d) return null;
+    if (k === "client") return { client: d as unknown as Doc<"clients">, project: null };
+    const shoot = k !== "project" && !d.projectId && d.shootId ? await once(`shoots:${d.shootId}`, () => ctx.db.get("shoots", d.shootId as Id<"shoots">)) : null;
+    const pid = (k === "project" ? null : d.projectId ?? shoot?.projectId ?? null) as Id<"projects"> | null;
+    const project = k === "project" ? (d as unknown as Doc<"projects">) : pid ? await once(`projects:${pid}`, () => ctx.db.get("projects", pid)) : null;
+    if (!project) return null;
+    const cid = canKind(me, "client") ? project.clientId ?? null : null; // a client's name is for whoever has Clients
+    return { client: cid ? await once(`clients:${cid}`, () => ctx.db.get("clients", cid)) : null, project };
+  });
+}
+
+/** The clients and projects that have pictures, each with its newest one as the cover. `projects`: the ones with no client. */
+export async function groupsOf(ctx: Ctx, me: Me, biz: Id<"businesses">) {
+  type P = { _id: Id<"projects">; name: string; cover: string | null };
+  type C = { _id: Id<"clients">; name: string; cover: string | null; projects: P[] };
+  const memo = new Map<string, unknown>(), clients = new Map<string, C>(), projects = new Map<string, P>(), loose: P[] = [];
+  const coverOf = async (l: Doc<"pictureLinks">): Promise<string | null> => {
+    const key = `cover:${l._id}`;
+    if (!memo.has(key)) {
+      const p = l.pictureId ? await ctx.db.get("pictures", l.pictureId) : await ctx.db.query("pictures").withIndex("by_home", (q) => q.eq("businessId", biz).eq("folderId", l.folderId)).order("desc").first();
+      memo.set(key, p ? await ctx.storage.getUrl(p.thumbId ?? p.storageId) : null);
+    }
+    return memo.get(key) as string | null;
+  };
+  for (const l of await ctx.db.query("pictureLinks").withIndex("by_business", (q) => q.eq("businessId", biz)).order("desc").take(SCAN)) {
+    const h = await homeOf(ctx, me, l, memo);
+    if (!h) continue;
+    let c = h.client ? clients.get(h.client._id) : undefined, p = h.project ? projects.get(h.project._id) : undefined;
+    if ((!h.client || c?.cover) && (!h.project || p?.cover)) continue;
+    const cover = await coverOf(l);
+    if (h.client && !c) clients.set(h.client._id, (c = { _id: h.client._id, name: h.client.name, cover: null, projects: [] }));
+    if (h.project && !p) { projects.set(h.project._id, (p = { _id: h.project._id, name: label(h.project), cover: null })); (c ? c.projects : loose).push(p); }
+    if (c) c.cover ??= cover;
+    if (p) p.cover ??= cover;
+  }
+  const az = <T extends { name: string }>(all: T[]) => all.sort((x, y) => x.name.localeCompare(y.name));
+  return { clients: az([...clients.values()]).map((c) => ({ ...c, projects: az(c.projects) })), projects: az(loose) };
+}
+
+/** Where a page of merged pictures ended: when that one was taken, and when it was saved. */
+const after = (cursor: string | null) => { const [at, made] = (cursor ?? "").split(":").map(Number); return Number.isFinite(at) && Number.isFinite(made) ? { at: at!, made: made! } : null; };
+const isAfter = (p: Picture, c: { at: number; made: number } | null) => !c || p.at < c.at || (p.at === c.at && p._creationTime < c.made);
+const newest = (x: Picture, y: Picture) => y.at - x.at || y._creationTime - x._creationTime;
+const cursorOf = (p: Picture) => `${p.at}:${p._creationTime}`;
+
+/** One client's or project's pictures, a page at a time: linked ones and whole linked folders, each picture once. */
+export async function inGroup(ctx: Ctx, me: Me, biz: Id<"businesses">, g: Group, cursor: string | null): Promise<{ pictures: Picture[]; next: string | null }> {
+  const memo = new Map<string, unknown>(), c = after(cursor), ids = new Set<Id<"pictures">>(), folders = new Set<Id<"pictureFolders">>(), found = new Map<string, Picture>();
+  for (const l of await ctx.db.query("pictureLinks").withIndex("by_business", (q) => q.eq("businessId", biz)).order("desc").take(SCAN)) {
+    const h = await homeOf(ctx, me, l, memo);
+    if (!h || ("clientId" in g ? h.client?._id !== g.clientId : h.project?._id !== g.projectId)) continue;
+    if (l.pictureId) ids.add(l.pictureId); else if (l.folderId) folders.add(l.folderId);
+  }
+  for (const id of ids) { const p = await ctx.db.get("pictures", id); if (p && isAfter(p, c)) found.set(p._id, p); }
+  for (const f of folders) {
+    let n = 0;
+    for await (const p of ctx.db.query("pictures").withIndex("by_home", (q) => { const x = q.eq("businessId", biz).eq("folderId", f); return c ? x.lte("at", c.at) : x; }).order("desc")) {
+      if (!isAfter(p, c)) continue;
+      found.set(p._id, p);
+      if (++n > PAGE) break;
+    }
+  }
+  const all = [...found.values()].sort(newest), pictures = all.slice(0, PAGE);
+  return { pictures, next: all.length > PAGE ? cursorOf(pictures[PAGE - 1]!) : null };
+}
+
+/** The ones that sit loose: in no folder, and on no client or project this person can see. */
+export async function looseOnes(ctx: Ctx, me: Me, biz: Id<"businesses">, cursor: string | null): Promise<{ pictures: Picture[]; next: string | null }> {
+  const memo = new Map<string, unknown>(), c = after(cursor), pictures: Picture[] = [];
+  let read = 0;
+  for await (const p of ctx.db.query("pictures").withIndex("by_home", (q) => { const x = q.eq("businessId", biz).eq("folderId", undefined); return c ? x.lte("at", c.at) : x; }).order("desc")) {
+    if (!isAfter(p, c)) continue;
+    let filed = false;
+    for (const l of await ctx.db.query("pictureLinks").withIndex("by_picture", (q) => q.eq("pictureId", p._id)).take(MAX_LINKS)) if (await homeOf(ctx, me, l, memo)) { filed = true; break; }
+    if (!filed) pictures.push(p);
+    // A page can come back short, with more after it: `next` is where the looking stopped.
+    if (++read >= PAGE * 5 || pictures.length >= PAGE) return { pictures, next: cursorOf(p) };
+  }
+  return { pictures, next: null };
 }
 
 export const linkOn = (ctx: Ctx, w: { pictureId: Id<"pictures"> } | { folderId: Id<"pictureFolders"> }, k: TargetKind, itemId: string) => ("pictureId" in w

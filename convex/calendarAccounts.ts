@@ -24,8 +24,8 @@ import { APP_SCHEME, APP_SCHEMES, codeParams, emailOf, gcal, googleSignIn, hasKe
 import { startedHere } from "./lib/business";
 import { pausedNow } from "./lib/paused";
 import { placesOf } from "./lib/place";
-import { calendarsOf, inSteps, listedOf, meetOf, slim, type Slim } from "./calendarSync";
-import { NO_TITLE, addDays, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
+import { calendarsOf, inSteps, isRead, listedOf, meetOf, slim, type Slim } from "./calendarSync";
+import { NO_TITLE, addDays, calKey, fromGoogle, hasDetails, listItem, newEventId, toGoogle, updatedMs, type Span } from "./lib/gcal";
 import { audit } from "./lib/audit";
 import { cleanPerms } from "./lib/perms";
 import { canSeal, open, seal } from "./lib/secretBox";
@@ -44,7 +44,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Apple ID password here by mistake.
 const APP_PASSWORD = /^[a-z]{4}-?[a-z]{4}-?[a-z]{4}-?[a-z]{4}$/i;
 
-export const calKey = (accountId: string, raw: string) => `acct:${accountId}:${raw}`;
 export function splitKey(k: string): { accountId: string; raw: string } | null {
   const m = /^acct:([^:]+):([\s\S]+)$/.exec(k);
   return m ? { accountId: m[1], raw: m[2] } : null;
@@ -314,13 +313,32 @@ export const setCalendar = mutation({
     await ctx.db.patch(acct._id, { list: acct.list.map((x) => x.id !== k.raw ? x : {
       ...x, ...(a.on !== undefined ? { on: a.on } : {}), ...(a.on && !x.on ? { shownAt: Date.now() } : {}), ...(a.color !== undefined ? { color: a.color } : {}),
       ...(name !== undefined ? { ownName: name || undefined } : {}),
-      ...(a.on === false ? { syncToken: undefined, syncedAt: undefined } : {}),
+      ...(a.on === false ? { parts: undefined, syncToken: undefined, syncedAt: undefined } : {}), // a part of WP that shows it asks for it again (readExtraForPart)
     }) });
     if (a.on === true) await ctx.scheduler.runAfter(0, internal.calendarAccounts.pull, { accountId: acct._id });
     if (a.on === false) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: acct._id, calendarId: calKey(acct._id, k.raw), before: Date.now() });
     return null;
   },
 });
+/** calendarSync.readForPart for an added account's calendar. Only for the person who added it: for the rest of the team, a
+ *  calendar they hid stays hidden (calendarSync.range). */
+export async function readExtraForPart(ctx: MutationCtx, me: Me, calendarId: string, on: boolean): Promise<null> {
+  const k = splitKey(calendarId);
+  if (!k) throw new ConvexError("That calendar isn't here any more.");
+  const acct = await accountFor(ctx, me, k.accountId), x = acct.list.find((y) => y.id === k.raw && !y.removed);
+  if (!x) throw new ConvexError("That calendar isn't here any more.");
+  if (!on) {
+    if (!x.parts || acct.addedBy !== me.userId) return null;
+    await ctx.db.patch(acct._id, { list: acct.list.map((y) => (y.id === k.raw ? { ...y, parts: undefined, ...(y.on ? {} : { syncToken: undefined, syncedAt: undefined }) } : y)) });
+    if (!x.on) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: acct._id, calendarId, before: Date.now() });
+    return null;
+  }
+  if (acct.addedBy !== me.userId) { if (x.on) return null; throw new ConvexError("Only the person who connected this calendar can show it."); }
+  if (x.parts) return null;
+  await ctx.db.patch(acct._id, { list: acct.list.map((y) => (y.id === k.raw ? { ...y, parts: true, ...(y.on ? {} : { shownAt: Date.now() }) } : y)) });
+  if (!x.on) await ctx.scheduler.runAfter(0, internal.calendarAccounts.pull, { accountId: acct._id });
+  return null;
+}
 /** Takes one calendar off WP (Dec 22), or puts it back (shown). Nothing changes in Google or Apple: it leaves every list
  *  and view here, its copies of events are deleted and it isn't read again until it's back. The main account's: the
  *  owner, and never the one shoots go on. An added account's: the person who added it. */
@@ -328,7 +346,7 @@ export const setRemoved = mutation({
   args: { calendarId: v.string(), removed: v.boolean() },
   handler: async (ctx, { calendarId, removed }) => {
     const me = await requireAll(ctx, PERMS);
-    const change = <T extends { id: string }>(list: T[], id: string) => list.map((x) => (x.id === id ? { ...x, on: !removed, removed: removed || undefined, syncToken: undefined, syncedAt: undefined, ...(removed ? {} : { shownAt: Date.now() }) } : x));
+    const change = <T extends { id: string }>(list: T[], id: string) => list.map((x) => (x.id === id ? { ...x, on: !removed, removed: removed || undefined, parts: undefined, syncToken: undefined, syncedAt: undefined, ...(removed ? {} : { shownAt: Date.now() }) } : x));
     // Its copies are deleted, so a change that hasn't reached Google or Apple yet goes first (review M3). One stuck for a day doesn't hold it.
     const waiting = async () => {
       for (const kind of ["create", "update", "delete"] as const) for (const r of await ctx.db.query("calendarEvents").withIndex("by_biz_pending", (q) => q.eq("businessId", scoped(ctx)).eq("pending", kind)).take(500)) {
@@ -424,8 +442,8 @@ export const purge = internalMutation({
   args: { accountId: v.id("calendarAccounts"), calendarId: v.optional(v.string()), before: v.number(), cursor: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, a) => {
     const biz = scoped(ctx);
-    const acct = await ctx.db.get(a.accountId);
-    if (a.calendarId && acct?.list.find((x) => calKey(acct._id, x.id) === a.calendarId)?.on) return 0; // shown again meanwhile
+    const acct = await ctx.db.get(a.accountId), kept = acct?.list.find((x) => calKey(acct._id, x.id) === a.calendarId);
+    if (a.calendarId && kept && isRead(kept)) return 0; // shown again meanwhile
     const page = await ctx.db.query("calendarEvents").withIndex("by_biz_pending", (q) => q.eq("businessId", biz)).paginate({ cursor: a.cursor ?? null, numItems: BATCH });
     let n = 0;
     for (const r of page.page) {
@@ -540,7 +558,7 @@ export const setList = internalMutation({
     await ctx.db.patch(a._id, { list });
     // A calendar gone from the account: its events go too.
     for (const old of a.list) if (!list.some((x) => x.id === old.id)) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId, calendarId: calKey(accountId, old.id), before: Date.now() + 1 });
-    return list.filter((x) => x.on).map((x) => ({ id: x.id, writable: x.writable, syncToken: x.syncToken ?? null }));
+    return list.filter(isRead).map((x) => ({ id: x.id, writable: x.writable, syncToken: x.syncToken ?? null }));
   },
 });
 export const saveToken = internalMutation({
@@ -550,7 +568,7 @@ export const saveToken = internalMutation({
     const a = await ctx.db.get(accountId);
     // Dec 22 (review M2): hidden, removed or shown again since this read began: the next pull reads it in full.
     const x = a?.list.find((y) => y.id === calendarId);
-    if (!x || !x.on || (began !== undefined && (x.shownAt ?? 0) >= began)) return;
+    if (!x || !isRead(x) || (began !== undefined && (x.shownAt ?? 0) >= began)) return;
     if (a) await ctx.db.patch(a._id, { list: a.list.map((x) => (x.id === calendarId ? { ...x, syncToken, syncedAt: syncToken ? Date.now() : x.syncedAt } : x)) });
   },
 });
@@ -737,7 +755,7 @@ export const dropHrefs = internalMutation({
   handler: async (ctx, a) => {
     const biz = scoped(ctx);
     const acct = await ctx.db.get(a.accountId);
-    if (!acct || acct.disconnectedAt || !acct.list.some((x) => x.id === a.calendar && x.on)) return { cursor: "", done: true };
+    if (!acct || acct.disconnectedAt || !acct.list.some((x) => x.id === a.calendar && isRead(x))) return { cursor: "", done: true };
     const gone = new Set(a.hrefs), keys = new Set(a.keepKeys), removed = new Set(a.removed);
     const page = await ctx.db.query("calendarEvents").withIndex("by_biz_google", (q) => q.eq("businessId", biz).eq("calendarId", calKey(acct._id, a.calendar))).paginate({ cursor: a.cursor, numItems: BATCH });
     for (const r of page.page) if (r.href && gone.has(r.href) && !keys.has(r.googleId) && !r.pending) { // a portal edit on its way stays
@@ -755,7 +773,7 @@ export const apply = internalMutation({
   handler: async (ctx, a) => {
     const biz = scoped(ctx);
     const acct = await ctx.db.get(a.accountId);
-    if (!acct || acct.disconnectedAt || !acct.list.some((x) => x.id === a.calendar && x.on)) return;
+    if (!acct || acct.disconnectedAt || !acct.list.some((x) => x.id === a.calendar && isRead(x))) return;
     const calendarId = calKey(acct._id, a.calendar);
     const busyOnly = !!acct.list.find((x) => x.id === a.calendar)?.busyOnly;
     const now = Date.now();

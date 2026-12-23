@@ -56,7 +56,10 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "delivery:downloaded": { kind: "mutation", args: { assetId: { type: "id:deliveryAssets" }, token: { type: "string", optional: true } } },
   "work:mine": { kind: "query", args: {} },
   "work:done": { kind: "mutation", args: { taskId: { type: "string" }, done: { type: "boolean" } } },
-  "calendarSync:range": { kind: "query", args: { from: { type: "string" }, to: { type: "string" } } },
+  "calendarSync:range": { kind: "query", args: { from: { type: "string" }, to: { type: "string" }, also: { type: "strings", optional: true } } }, // `also`: calendars a part of WP shows that the main calendar hides (C-174)
+  "calendarSync:readForPart": { kind: "mutation", args: { calendarId: { type: "string" } } },
+  "posts:range": { kind: "query", args: { from: { type: "string" }, to: { type: "string" } } }, // Marketing on the calendar (C-174): id, title, day, time
+  "overviews:clients": { kind: "query", args: {} }, // the Clients dashboard: tiles.active, .leads, .followUps, .testimonials and empty
   "notes:forVersion": { kind: "query", args: { versionId: { type: "id:versions" }, share: SHARE } },
   "notes:create": { kind: "mutation", args: { versionId: { type: "id:versions" }, kind: { type: "oneOf:frame,range,general" }, inFrame: { type: "number", optional: true }, outFrame: { type: "number", optional: true }, text: { type: "string" }, share: SHARE,
     // Dec 19 (app thread): drawn notes and the owner's Shared switch.
@@ -216,11 +219,13 @@ export const APP_CONTRACT: Record<string, Fn> = {
   // C-153 (Dec 23, Production tools thread): the phone's captures saved to WP's Pictures, from iPhone build 23.
   "pictures:have": { kind: "query", args: { keys: { type: "strings" } } },
   "pictures:folders": { kind: "query", args: {} },
+  "pictures:groups": { kind: "query", args: {} }, // C-184, the Gallery
+  "pictures:library": { kind: "query", args: Object.fromEntries([["folderId", "string"], ["clientId", "string"], ["projectId", "string"], ["unfiled", "boolean"], ["loose", "boolean"], ["cursor", "orNull:string"]].map(([k, type]) => [k, { type, optional: true }])) },
   "pictures:addFolder": { kind: "mutation", args: { name: { type: "string" }, key: { type: "string", optional: true } } },
   "pictures:renameFolder": { kind: "mutation", args: { folderId: { type: "string" }, name: { type: "string" } } },
   "pictures:removeFolder": { kind: "mutation", args: { folderId: { type: "string" } } },
   "pictures:uploadUrl": { kind: "mutation", args: {} },
-  "pictures:save": { kind: "mutation", args: { storageId: { type: "id:_storage" }, thumbId: { type: "id:_storage", optional: true }, key: { type: "string" }, tool: { type: "oneOf:viewfinder,meter,sun" }, name: { type: "string" }, facts: { type: "strings" },
+  "pictures:save": { kind: "mutation", args: { storageId: { type: "id:_storage" }, thumbId: { type: "id:_storage", optional: true }, key: { type: "string" }, tool: { type: "oneOf:viewfinder,meter,sun,planner" }, name: { type: "string" }, facts: { type: "strings" },
     at: { type: "number" }, w: { type: "number" }, h: { type: "number" }, folderId: { type: "string", optional: true }, to: { type: "object", optional: true } } },
   "pictures:rename": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string" } } },
   "pictures:move": { kind: "mutation", args: { ids: { type: "strings" }, folderId: { type: "orNull:string" } } },

@@ -117,3 +117,7 @@ export const hasDetails = (r: { title: string; location?: string; description?: 
  *  private event on a calendar this account can only read. */
 export const heldBack = (r: Parameters<typeof hasDetails>[0] & { readOnly?: boolean; visibility?: string }, busyOnly: boolean) =>
   busyOnly || (!hasDetails(r) && !!r.readOnly && r.visibility === "private");
+
+/** An added account's calendar, as WP names it everywhere. Here, not in calendarAccounts, so files that calendar.ts itself
+ *  loads (the data export) can use it without the two loading each other. */
+export const calKey = (accountId: string, raw: string) => `acct:${accountId}:${raw}`;

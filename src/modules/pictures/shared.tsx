@@ -1,15 +1,17 @@
-// C-153 (Heston, Dec 23): the pieces every "Pictures" place uses: a grid, one picture opened, "Link to", "Move to a
+// C-153, C-184 (Heston, Dec 23): the pieces the Gallery and every "Pictures" place use: a grid, one picture opened, "Link to", "Move to a
 // folder", picking pictures for a thing, and the block that shows what's linked to a thing (PicturesOn), on its page or
 // in a window. The rules are the server's (convex/lib/pictures.ts); nothing here is shown to anyone without Shoots.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { createPortal } from "react-dom";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { linkProps } from "../../lib/router";
 import { usePerms } from "../../lib/teamAccess";
-import { DELETE_AT_ONCE, inSteps, KIND_ICON, pics, sendPicture, TOOL_NAME, type Folder, type Kind, type Shown } from "../../lib/pictures";
+import { DELETE_AT_ONCE, fileName, inSteps, KIND_ICON, kindOf, pics, savePicture, sendPicture, TOOL_NAME, type Folder, type Kind, type Shown, type Which } from "../../lib/pictures";
+import { downloadZip, zipProblem, type Progress } from "../../lib/download";
 import { Modal, useConfirm } from "../../ui/kit";
 import { Button, ButtonLink, Card, DialogHeader, EmptyState, IconButton, SectionHead, SkeletonRows } from "../../ui/wp";
-import { Icon } from "../../ui/Icon";
+import { Icon, type IconName } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { uploadToStorage } from "../docs/pages/common";
 
@@ -17,7 +19,7 @@ export type Show = (t: string) => void;
 /** What's being linked, moved or deleted. */
 export type What = { ids: string[]; label: string } | { folderId: string; label: string };
 
-/** Who has Pictures: the owner, or a team member with Shoots who isn't an Editor. (The server checks again.) */
+/** Who has the Gallery: the owner, or a team member with Shoots who isn't an Editor. (The server checks again.) */
 export function useHasPictures(): boolean {
   const p = usePerms();
   return !p.loading && !!p.perms.shoots && p.role !== "editor";
@@ -55,6 +57,36 @@ export function UploadButton({ up, variant, size, label = "Upload" }: { up: Retu
   </>;
 }
 
+// ---------- saving to this device (C-184) ----------
+
+/** One picture as it is, or several as one zip. `all`: everything in a folder, a client or a project, not only what's on screen. */
+export function useSave(show: Show) {
+  const convex = useConvex();
+  const [busy, setBusy] = useState<Progress | "one" | null>(null);
+  const some = async (all: Shown[], name: string) => {
+    const got = all.filter((p) => p.url);
+    if (busy || !got.length) return;
+    if (got.length === 1) { setBusy("one"); try { await savePicture(got[0]!); show("Downloaded."); } catch (e) { show(errLine(e)); } finally { setBusy(null); } return; }
+    if (zipProblem(got.map(() => ({ bytes: 3e6 })))) { show("That's more than a phone can save in one go. Pick fewer, or download them on a computer."); return; }
+    setBusy({ done: 0, total: 0, file: "", files: 1, ofFiles: got.length });
+    try {
+      const r = await downloadZip(got.map((p) => ({ name: p.name, bytes: null, url: async () => ({ url: p.url!, name: fileName(p.name, await kindOf(p.url!)) }) })), `${name}.zip`, setBusy, { skip: true });
+      if (r) show(r.missed.length ? `Downloaded ${pics(got.length - r.missed.length)}. ${r.missed.length} couldn't be fetched.` : `Downloaded ${pics(got.length)}.`);
+    } catch (e) { show(errLine(e)); } finally { setBusy(null); }
+  };
+  const all = async (which: Which, name: string) => {
+    if (busy) return;
+    const got: Shown[] = [];
+    try {
+      let cursor: string | null = null;
+      do { const r: { pictures: Shown[]; next: string | null } | null = await convex.query(api.pictures.library, { ...which, cursor }); got.push(...(r?.pictures ?? [])); cursor = r?.next ?? null; } while (cursor && got.length < 2000);
+    } catch (e) { show(errLine(e)); return; }
+    await some(got, name);
+  };
+  const node = busy && busy !== "one" ? createPortal(<div className="dv-prog" role="status"><span className="t"><b>Downloading {busy.files} of {busy.ofFiles}</b><span>{busy.file}</span></span><span className="n" /><span className="bar" aria-hidden><i style={{ width: `${Math.round((100 * busy.files) / busy.ofFiles)}%` }} /></span></div>, document.body) : null;
+  return { some, all, busy: !!busy, node };
+}
+
 // ---------- a grid ----------
 
 /** Pictures being dragged onto a folder (their ids). */
@@ -73,15 +105,15 @@ export function Tile({ p, onOpen, picked, picking, onPick, extra, drag }: { p: S
   );
 }
 
-/** The library, or one folder of it, a page at a time. Each page starts where the one before ends as it is now, so a new
+/** The library, or one part of it, a page at a time. Each page starts where the one before ends as it is now, so a new
  *  picture never pushes one out of sight. */
-export function LibraryPages({ folderId, unfiled, pages, onMore, onShown, render }: {
-  folderId?: string; unfiled?: boolean; pages: number; onMore: () => void; onShown: (depth: number, all: Shown[]) => void; render: (p: Shown) => React.ReactNode;
+export function LibraryPages(o: {
+  which: Which; pages: number; onMore: () => void; onShown: (depth: number, all: Shown[]) => void; render: (p: Shown) => React.ReactNode;
 }) {
-  return <OnePage {...{ folderId, unfiled, pages, onMore, onShown, render }} depth={0} cursor={null} />;
+  return <OnePage {...o} depth={0} cursor={null} />;
 }
 function OnePage({ depth, cursor, ...o }: Parameters<typeof LibraryPages>[0] & { depth: number; cursor: string | null }) {
-  const d = useKept(useQuery(api.pictures.library, { ...(o.folderId ? { folderId: o.folderId } : {}), ...(o.unfiled ? { unfiled: true } : {}), cursor }));
+  const d = useKept(useQuery(api.pictures.library, { ...o.which, cursor }));
   const { onShown } = o;
   useEffect(() => { if (d) onShown(depth, d.pictures); }, [d, depth, onShown]);
   useEffect(() => () => onShown(depth, []), [depth, onShown]);
@@ -89,7 +121,7 @@ function OnePage({ depth, cursor, ...o }: Parameters<typeof LibraryPages>[0] & {
   if (!d) return null;
   return <>
     {d.pictures.map((p) => o.render(p))}
-    {d.next && (depth + 1 < o.pages ? <OnePage {...o} depth={depth + 1} cursor={d.next} /> : <div className="pic-wide pic-more"><Button onClick={o.onMore}>Show more</Button></div>)}
+    {d.next && (depth + 1 < o.pages || !d.pictures.length /* looked through a lot and found none: keep going */ ? <OnePage {...o} depth={depth + 1} cursor={d.next} /> : <div className="pic-wide pic-more"><Button onClick={o.onMore}>Show more</Button></div>)}
   </>;
 }
 /** The pictures on screen, in order, gathered from the pages. */
@@ -128,7 +160,7 @@ export function LinkTo({ what, onClose, show }: { what: What; onClose: () => voi
   return (
     <Modal onClose={onClose} label="Link to" width={640}>
       <div className="lkp">
-        <header className="lkp-head"><div><h2>Link {what.label} to…</h2><p>{"folderId" in what ? "It shows there with everything in it, and pictures added to the folder later show too." : "It shows there and stays in its folder here."}</p></div><button type="button" className="icon-btn sm" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button></header>
+        <header className="lkp-head"><div><h2>Link {what.label} to…</h2><p>{"folderId" in what ? "It shows there with everything in it, and pictures added to the folder later show too." : "It shows there and stays where it is here. On a client or a project, it shows under that one in the Gallery too."}</p></div><button type="button" className="icon-btn sm" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button></header>
         <label className="lkp-search"><Icon name="search" size={16} /><input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="Search shoots, projects, boards, tasks…" aria-label="Search" /></label>
         <div className="lkp-chips" role="group" aria-label="Kind"><button type="button" aria-pressed={!kind} onClick={() => setKind(null)}>All</button>{(d?.kinds ?? []).map((g) => <button key={g.kind} type="button" aria-pressed={kind === g.kind} onClick={() => setKind(g.kind)}>{g.label}</button>)}</div>
         <div className="lkp-list">
@@ -214,7 +246,7 @@ export function PictureView({ all, id, onGo, onClose, show }: { all: Shown[]; id
   const rename = useMutation(api.pictures.rename), unlink = useMutation(api.pictureLinks.unlink);
   const links = useQuery(api.pictureLinks.of, p ? { id: p._id } : "skip");
   const folders = useQuery(api.pictures.folders, {});
-  const del = useDelete(show);
+  const del = useDelete(show), save = useSave(show);
   const [open, setOpen] = useState<"link" | "move" | "name" | null>(null);
   const prev = all[i - 1]?._id, next = all[i + 1]?._id;
   const gone = i < 0;
@@ -241,6 +273,7 @@ export function PictureView({ all, id, onGo, onClose, show }: { all: Shown[]; id
             <Button size="sm" variant="primary" icon="link" onClick={() => setOpen("link")}>Link to…</Button>
             <Button size="sm" icon="folder" onClick={() => setOpen("move")}>{p.folderId ? "Move" : "Add to a folder"}</Button>
             <Button size="sm" icon="edit" onClick={() => setOpen("name")}>Rename</Button>
+            {p.url && <Button size="sm" icon="download" disabled={save.busy} onClick={() => void save.some([p], p.name)}>Download</Button>}
             {p.url && <a className="btn sm" href={p.url} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Full size</a>}
             {del.may([p]) && <Button size="sm" variant="ghost" icon="trash" onClick={() => void del.go([p])}>Delete</Button>}
           </div>
@@ -258,7 +291,7 @@ export function PictureView({ all, id, onGo, onClose, show }: { all: Shown[]; id
       {open === "link" && <LinkTo what={{ ids: [p._id], label: p.name }} onClose={() => setOpen(null)} show={show} />}
       {open === "move" && <MoveTo ids={[p._id]} label={p.name} from={p.folderId} onClose={() => setOpen(null)} show={show} />}
       {open === "name" && <NameDialog title="Rename the picture" value={p.name} yes="Save" onClose={() => setOpen(null)} onSave={async (name) => { try { await rename({ id: p._id, name }); setOpen(null); } catch (e) { show(errLine(e)); } }} />}
-      {del.node}
+      {del.node}{save.node}
     </Modal>
   );
 }
@@ -292,9 +325,9 @@ function PicturePicker({ kind, itemId, where, has, onClose, show }: { kind: Kind
         </div>
         {from === "all" && !!folders?.length && <div className="pic-folders small">{folders.map((f) => <FolderCard key={f._id} f={f} onOpen={() => { setFrom(f._id); setPages(1); }} />)}</div>}
         <div className="lkp-list pic-pick"><div className="pic-grid small">
-          <LibraryPages key={from} {...(folder ? { folderId: folder._id } : from === "none" ? { unfiled: true } : {})} pages={pages} onMore={() => setPages(pages + 1)} onShown={seen.put}
+          <LibraryPages key={from} which={folder ? { folderId: folder._id } : from === "none" ? { unfiled: true } : {}} pages={pages} onMore={() => setPages(pages + 1)} onShown={seen.put}
             render={(p) => <Tile key={p._id} p={p} picking picked={ids.includes(p._id) || has.pictures.includes(p._id)} onPick={() => { if (!has.pictures.includes(p._id)) flip(p._id); }} />} />
-          {folders !== undefined && !seen.all.length && <p className="lk-none pic-wide">{folder ? "Nothing in this folder yet." : "Pictures you save from the phone's Production tools, or upload, show here."}</p>}
+          {folders !== undefined && !seen.all.length && <p className="lk-none pic-wide">{folder ? "Nothing in this folder yet." : "Pictures you save from the phone's Scout tools, or upload, show here."}</p>}
         </div></div>
         <footer className="lkp-foot"><p>{ids.length ? `${pics(ids.length)} picked` : "Tap pictures to pick them."}</p><Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={!ids.length || !!busy} loading={busy === "ids"} onClick={() => void go("ids", () => inSteps(ids, (some) => link({ ids: some, kind, itemId })), `Added ${pics(ids.length)}.`, true)}>{ids.length ? `Add ${pics(ids.length)}` : "Add"}</Button></footer>
@@ -304,15 +337,18 @@ function PicturePicker({ kind, itemId, where, has, onClose, show }: { kind: Kind
 }
 
 /** `onDrop`: pictures dragged onto it. */
-export function FolderCard({ f, onOpen, onDrop }: { f: Folder; onOpen?: () => void; onDrop?: (ids: string[]) => void }) {
+export const FolderCard = ({ f, ...o }: { f: Folder; onOpen?: () => void; onDrop?: (ids: string[]) => void }) =>
+  <CoverCard name={f.name} sub={`${pics(f.count)}${f.links ? ` · linked to ${f.links}` : ""}`} cover={f.cover} icon="folder" to={`/production/pictures/${f._id}`} {...o} />;
+/** A folder, a client or a project (C-184), with its newest picture. */
+export function CoverCard({ name, sub, cover, icon, to, onOpen, onDrop }: { name: string; sub: string; cover: string | null; icon: IconName; to: string; onOpen?: () => void; onDrop?: (ids: string[]) => void }) {
   const [over, setOver] = useState(false);
   const drop = onDrop && {
     onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes(DRAGGED)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setOver(true); } },
     onDragLeave: () => setOver(false),
     onDrop: (e: React.DragEvent) => { setOver(false); const ids = e.dataTransfer.getData(DRAGGED); if (ids) { e.preventDefault(); e.stopPropagation(); onDrop(JSON.parse(ids) as string[]); } },
   };
-  const inside = <><span className="pic-cover">{f.cover ? <img src={f.cover} alt="" loading="lazy" draggable={false} /> : <Icon name="folder" size={24} />}</span><span className="t"><b>{f.name}</b><span>{pics(f.count)}{f.links ? ` · linked to ${f.links}` : ""}</span></span></>;
-  return onOpen ? <button type="button" className="pic-folder" onClick={onOpen}>{inside}</button> : <a className={`pic-folder${over ? " over" : ""}`} {...drop} {...linkProps(`/production/pictures/${f._id}`)}>{inside}</a>;
+  const inside = <><span className="pic-cover">{cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <Icon name={icon} size={24} />}</span><span className="t"><b>{name}</b><span>{sub}</span></span></>;
+  return onOpen ? <button type="button" className="pic-folder" onClick={onOpen}>{inside}</button> : <a className={`pic-folder${over ? " over" : ""}`} {...drop} {...linkProps(to)}>{inside}</a>;
 }
 
 // ---------- what's linked to a thing ----------
@@ -325,15 +361,15 @@ export function PicturesOn({ kind, id, where, show, bare, place }: { kind: Kind;
   const [adding, setAdding] = useState(false), [open, setOpen] = useState<string | null>(null), [busy, setBusy] = useState<string | null>(null);
   if (!has || d === null) return null;
   const all = d ? [...d.folders.flatMap((f) => f.pictures), ...d.pictures] : [], n = d ? d.folders.reduce((s, f) => s + f.count, 0) + d.pictures.length : 0;
-  const off = (w: { id: string } | { folderId: string }) => void unlink({ ...w, kind, itemId: id }).then(() => show("Unlinked. It's still in Pictures."), (e) => show(errLine(e)));
+  const off = (w: { id: string } | { folderId: string }) => void unlink({ ...w, kind, itemId: id }).then(() => show("Unlinked. It's still in the Gallery."), (e) => show(errLine(e)));
   const tile = (p: Shown, single: boolean) => <Tile key={p._id} p={p} onOpen={() => setOpen(p._id)} extra={<span className="pic-over">
     {place && <button type="button" className="icon-btn sm" aria-label={`Put ${p.name} on the board`} title="Put on the board" disabled={!!busy} onClick={() => { setBusy(p._id); void place(p).then(() => show("On the board."), (e) => show(errLine(e))).finally(() => setBusy(null)); }}><Icon name={busy === p._id ? "loader" : "plus"} size={14} /></button>}
-    {single && <button type="button" className="icon-btn sm" aria-label={`Unlink ${p.name}`} title="Unlink (it stays in Pictures)" onClick={() => off({ id: p._id })}><Icon name="close" size={14} /></button>}
+    {single && <button type="button" className="icon-btn sm" aria-label={`Unlink ${p.name}`} title="Unlink (it stays in the Gallery)" onClick={() => off({ id: p._id })}><Icon name="close" size={14} /></button>}
   </span>} />;
   const add = <Button size="sm" variant="ghost" icon="plus" onClick={() => setAdding(true)}>Add pictures</Button>;
   const body = d === undefined ? <SkeletonRows n={2} /> : !all.length && !d.folders.length ? <p className="lk-none">Nothing linked yet. Add stills from the Viewfinder, Light Meter or Sun Tracker, or a whole folder of them.</p> : <>
     {d.folders.map((f) => <div key={f._id} className="pic-linkedf">
-      <div className="pic-fhead"><Icon name="folder" size={16} /><a {...linkProps(`/production/pictures/${f._id}`)}>{f.name}</a><span className="secondary">{pics(f.count)}</span><span className="sp" /><button type="button" className="icon-btn sm" aria-label={`Unlink the folder ${f.name}`} title="Unlink (the folder stays in Pictures)" onClick={() => off({ folderId: f._id })}><Icon name="close" size={14} /></button></div>
+      <div className="pic-fhead"><Icon name="folder" size={16} /><a {...linkProps(`/production/pictures/${f._id}`)}>{f.name}</a><span className="secondary">{pics(f.count)}</span><span className="sp" /><button type="button" className="icon-btn sm" aria-label={`Unlink the folder ${f.name}`} title="Unlink (the folder stays in the Gallery)" onClick={() => off({ folderId: f._id })}><Icon name="close" size={14} /></button></div>
       {f.pictures.length > 0 && <div className="pic-grid small">{f.pictures.map((p) => tile(p, false))}</div>}
       {f.count > f.pictures.length && <ButtonLink size="sm" variant="ghost" to={`/production/pictures/${f._id}`}>All {f.count}</ButtonLink>}
     </div>)}

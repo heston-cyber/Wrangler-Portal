@@ -12,6 +12,7 @@ import type { Cam } from "./engine/camera";
 import { lightThrough, type Spot, type Stretch } from "./engine/light";
 import { groundAt } from "./engine/place";
 import type { Shown, SunMap } from "./engine/scene";
+import { shotOf, type Shot } from "./shot";
 import { placeOnMap } from "./find";
 import { photosOf } from "./photo";
 import { addDays, clock, compassLong, dateAt, daylightWords, minutesAt, momentOf, sunAt, turn, zoneName, type Point } from "./sun";
@@ -21,7 +22,7 @@ export const LAYERS: Shown = { look: "streets", detailed: true, trees: true, sea
 export type Start = { spot: Point & { /** Over the ground, in meters: a roof. */ up?: number; about?: string }; date?: string; minute?: number; camera?: Cam; layers?: Shown };
 /** What a view keeps (convex/lib/sunShape.ts). */
 export type Drawn = Point & { up: number; about?: string; middle: Point; date: string; minute: number; camera: Cam; layers: Shown };
-export type Handle = { read: () => Drawn; /** Puts the pin there. False: it isn't on this map. */ go: (p: Point, about: string) => boolean };
+export type Handle = { read: () => Drawn; /** Puts the pin there. False: it isn't on this map. */ go: (p: Point, about: string) => boolean; /** The map as a picture (C-184), with `title` or the spot's own name on it. */ picture: (title?: string) => Promise<Shot & { name: string; facts: string[]; at: number }> };
 type Sheet = "spot" | "sun" | "map";
 type Problem = "no3d" | "load" | null;
 
@@ -141,6 +142,11 @@ export function MapView({ area, start, marks = null, lead, search, title, onTouc
       read: () => {
         const n = now.current, s = n.spot, cam = map.current?.cam ?? first.camera, lng = w.lng + s[0] / (111_320 * Math.cos((w.lat * Math.PI) / 180));
         return { lat: w.lat + s[1] / 111_195, lng: ((lng + 540) % 360) - 180, up: Math.round((s[2] - groundAt(w, s[0], s[1])) * 100) / 100, ...(n.about ? { about: n.about } : {}), middle: { lat: w.lat, lng: w.lng }, date: n.date, minute: Math.floor(minutesAt(n.at, zone)), camera: { ...cam }, layers: { ...n.shown } };
+      },
+      picture: async (named) => {
+        const n = now.current, m = map.current; if (!m) throw new Error("The map isn't drawn yet. Try again in a moment.");
+        const s = sunAt(w, n.at), name = named || n.about || title, when = `${dayWords(dateAt(n.at, zone))}, ${clock(n.at, zone)}`, facts = [when, s.high > 0 ? `Sun ${Math.round(turn(s.az)) % 360}° ${compassLong(s.az)}, ${Math.round(s.high)}° high` : "The sun is down"];
+        return { ...(await shotOf(m, { title: name, line: facts.join("  ·  "), credit: `© OpenStreetMap contributors, Overture Maps Foundation${source.scan ? `, USGS${n.shown.look === "aerial" ? " aerial photo" : ""}` : ". Trees: Meta, WRI"}` })), name, facts, at: n.at };
       },
       go: (p, name) => { const q = placeOnMap(w, p); if (!q.on) return false; pin([q.x, q.y, groundAt(w, q.x, q.y)], name); map.current?.fly({ x: q.x, y: q.y, dist: Math.min(map.current.cam.dist, 320) }, 420); return true; },
     };
