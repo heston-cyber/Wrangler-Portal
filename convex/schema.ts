@@ -976,6 +976,9 @@ export default defineSchema({
     // The Agency terms the platform admin set, until they're paid for at that price (then they're the business's plan).
     offer: v.optional(v.object({ seats: v.number(), mobile: v.number(), desktop: v.number(), web: v.number(), cents: v.number() })),
     checkoutId: v.optional(v.string()), busyAt: v.optional(v.number()), // the last payment page opened; one is being opened now
+    wants: v.optional(v.object({ seats: v.number(), until: v.number() })), // the plan being paid for on a page that's open: no more people than it has meanwhile
+    resetAt: v.optional(v.number()), // the platform admin gave it a new start then: what failed or ended before doesn't count
+    pm: v.optional(v.string()), tried: v.optional(v.string()), // the customer's own card as last read; the bill and card last tried, so a refused one isn't tried daily
     seq: v.number(), applied: v.number(), syncedAt: v.optional(v.number()), createdAt: v.number(), updatedAt: v.number(),
   }).index("by_business", ["businessId"]).index("by_customer", ["customerId"]).index("by_stage", ["stage"]),
   // MT5 step 4: an owner asked about the Agency plan (frame 7, "Tell us about your agency"). The platform admin answers it on
@@ -2997,6 +3000,7 @@ export default defineSchema({
     emails: v.optional(v.array(v.string())),
     heartbeat: v.optional(v.number()),
     attempts: v.optional(v.number()),
+    stripe: v.optional(v.object({ customerId: v.string(), live: v.boolean() })), // MT5: its plan at Stripe, until Stripe says that's ended
   }).index("by_business", ["businessId"]).index("by_purge", ["purgeAt"]).index("by_status", ["status"]),
 
   // Review fix (Nov 6): which business each stored file belongs to (lib/fileOwners.ts).
@@ -3086,7 +3090,8 @@ export default defineSchema({
     step: v.optional(v.union(v.literal("waiting"), v.literal("app"), v.literal("passkey"), v.literal("recovery"))), // its second step, if it owed one
     by: v.optional(v.union(v.literal("you"), v.literal("device"), v.literal("others"), v.literal("pins"), v.literal("reset"))),
     opened: v.optional(v.array(v.object({ businessId: v.id("businesses"), at: v.number() }))), // the businesses it opened as staff, and when
-  }).index("by_user", ["userId", "at"]).index("by_user_kind", ["userId", "kind"]).index("by_session", ["sessionId"]).index("by_at", ["at"]),
+    over: v.optional(v.object({ businessId: v.id("businesses"), kind: v.union(v.literal("mobile"), v.literal("desktop"), v.literal("web")), used: v.number(), allowed: v.number() })), // MT5 step 5: one device more than their plan has room for (lib/deviceLimit.ts; counted, never stopped)
+  }).index("by_over", ["over.businessId", "at"]).index("by_user", ["userId", "at"]).index("by_user_kind", ["userId", "kind"]).index("by_session", ["sessionId"]).index("by_at", ["at"]),
   sessionDevices: defineTable({
     userId: v.id("users"),
     sessionId: v.id("authSessions"),

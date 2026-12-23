@@ -395,6 +395,7 @@ export const seenDevice = mutation({ whenReadOnly: true,
         const seen = mine.length > 0 || !!me.user.seenDeviceAt;
         if (!me.user.seenDeviceAt) await ctx.db.patch(me.userId, { seenDeviceAt: now });
         await named(ctx, fam.root, { label: lbl, isNew: seen, businessId: me.businessId });
+        await ctx.scheduler.runAfter(0, internal.signInLog.countOne, { sessionId: fam.root });
         if (seen && me.businessId) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
         if (seen && (me.kind === "owner" || me.kind === "team" || me.kind === "admin")) {
           await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
@@ -414,6 +415,7 @@ export const seenDevice = mutation({ whenReadOnly: true,
     await ctx.db.insert("sessionDevices", { userId: me.userId, sessionId, deviceKey, label: lbl, firstSeen: now, lastSeen: now, ...(app && !fam.isPage ? { app: true } : {}) });
     if (fam.isPage) await pageSignedIn(ctx, me.userId, sessionId, now);
     await named(ctx, sessionId, { label: lbl, isNew: !known && seenBefore, businessId: me.businessId });
+    await ctx.scheduler.runAfter(0, internal.signInLog.countOne, { sessionId }); // MT5 step 5: only counted
     if (!known && seenBefore && me.businessId) await audit(ctx, { kind: "signin", text: `signed in from a new device (${lbl})`, where: "Settings › Security" });
     if (!known && seenBefore && (me.kind === "owner" || me.kind === "team" || me.kind === "admin")) await ctx.scheduler.runAfter(0, internal.security.deviceMail, { userId: me.userId, to: me.email, name: me.name, device: lbl, at: now });
     return null;

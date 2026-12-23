@@ -1,6 +1,6 @@
 // MT5 step 2 (Heston, Dec 23): WP's own plans, what each one includes, and who takes a seat. The platform admin puts a
 // business on a plan (platform.ts setPlan), or its owner buys one (wpBilling.ts); a business without one has no limits, as
-// before. The device numbers aren't used yet (device limits go on last, on Heston's own go).
+// before. The device numbers are only counted so far (lib/deviceLimit.ts): the limits go on last, on Heston's own go.
 // (The `plans` table is something else: a business's own service plans for its clients.)
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -56,6 +56,9 @@ export const NO_SEAT = (p: PlanTerms) => p.kind === "freelancer"
 
 /** Is there a seat for one more? Asked in the same step that makes the invite, so two at once can't both take the last one. */
 export async function refuseNoSeat(ctx: MutationCtx, businessId: Id<"businesses">) {
-  const p = termsOf(await ctx.db.get(businessId));
-  if (p && (await seatsOf(ctx, businessId)).used >= p.seats) throw new ConvexError(NO_SEAT(p));
+  const p = termsOf(await ctx.db.get(businessId)), { used } = await seatsOf(ctx, businessId);
+  if (p && used >= p.seats) throw new ConvexError(NO_SEAT(p));
+  // A plan they're paying for on a page that's open now: nobody more than it has room for, until that's paid or given up.
+  const wants = (await ctx.db.query("wpBilling").withIndex("by_business", (q) => q.eq("businessId", businessId)).first())?.wants;
+  if (wants && wants.until > Date.now() && used >= wants.seats) throw new ConvexError(`The plan being paid for now is for ${people(wants.seats)}, so this invite wasn't sent. Try again once it's paid, or in an hour if you gave it up.`);
 }

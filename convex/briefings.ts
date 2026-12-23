@@ -32,6 +32,7 @@ import { briefingLinkMail, briefingUpdatedMail } from "./lib/mails";
 import { deliverOnce } from "./invoiceReminders";
 import { didntGo } from "./lib/email";
 import { PAUSED } from "./lib/paused";
+import { refuseReadOnly } from "./lib/readOnly";
 import { SITE } from "./lib/site";
 import { randomToken } from "./lib/hash";
 import { bump } from "./lib/rate";
@@ -297,6 +298,7 @@ export const setLinkOff = mutation({ whenReadOnly: true,
     if (!x) throw new ConvexError("That briefing isn't here.");
     if (x.status !== "sent") throw new ConvexError("It hasn't been shared yet.");
     if (!!x.linkOff === a.off) return null;
+    if (!a.off) await refuseReadOnly(ctx, x.businessId); // MT5: that gives access back
     const now = Date.now();
     await ctx.db.patch(x._id, { linkOff: a.off, updatedAt: now, history: [...x.history, { kind: a.off ? "link_off" : "link_on", at: now, by: by(me) }].slice(-60) });
     return null;

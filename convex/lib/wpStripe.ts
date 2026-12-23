@@ -45,6 +45,8 @@ export async function agencyPrice(cents: number): Promise<string> {
   return String((await stripeCall("POST", "prices", { form: { product: await product("agency"), currency: "usd", unit_amount: cents, recurring: { interval: "month" }, lookup_key: key, metadata: { wp_kind: "agency" } }, idem: `wp-price-${key}` })).id);
 }
 
+/** Until this version a change of plan on Stripe's page always ended a free trial, and charged at once. */
+const PORTAL_VERSION = "2025-09-30.clover";
 /** Stripe's customer pages, set up twice: "main" (card, receipts, cancelling, billing details) and "change" (confirming one
  *  change of plan that WP has already checked). Changing plans freely isn't on "main", so nobody can move to a plan their
  *  team doesn't fit. */
@@ -59,10 +61,10 @@ export async function portalPages(which: "main" | "change", site: string, agency
     subscription_cancel: { enabled: true, mode: "at_period_end" },
   } : {
     payment_method_update: { enabled: true },
-    subscription_update: { enabled: true, default_allowed_updates: ["price"], proration_behavior: "always_invoice",
+    subscription_update: { enabled: true, default_allowed_updates: ["price"], proration_behavior: "always_invoice", trial_update_behavior: "continue_trial",
       products: agency ? [{ product: productId("agency"), prices: [agency] }] : SET_KINDS.map((k) => ({ product: productId(k), prices: EVERY.map((e) => p[lookupKey(k, e)]) })) },
   };
-  return String((await stripeCall("POST", "billing_portal/configurations", { form: { features, default_return_url: `${site}/settings/plan`, metadata: { wp: name } }, idem: `wp-portal-${name}` })).id);
+  return String((await stripeCall("POST", "billing_portal/configurations", { form: { features, default_return_url: `${site}/settings/plan`, metadata: { wp: name } }, idem: `wp-portal-${name}`, version: PORTAL_VERSION })).id);
 }
 
 // ---------- reading Stripe's answer ----------
@@ -72,15 +74,18 @@ export type Read = {
   subId: string; itemId: string | null; status: string; alive: boolean; ok: boolean; kind: PlanKind | null; every: Every; cents: number;
   periodEnd: number | null; cancelAt: number | null; endedAt: number | null; failedAt: number | null; charged: boolean; more: boolean;
   card: { brand: string; last4: string } | null;
-  /** The customer's newer card, when the subscription still charges an older one of its own. */
-  newCard: string | null; cardAt: number | null;
+  /** The card the customer chose since, when the subscription still charges another of its own. */
+  newCard: string | null; cardId: string | null; cardAt: number | null;
+  /** The customer's own card now, and whether they changed it since it was last read (`seen`). */
+  theirs: string | null; chose: boolean;
+  held: boolean; // WP told Stripe not to charge: the platform admin paused the business
 };
 const ms = (t: unknown) => (typeof t === "number" ? t * 1000 : null);
 const ALIVE = ["trialing", "active", "past_due", "unpaid", "paused"];
 const RANK: Record<string, number> = { active: 0, trialing: 1, past_due: 2, unpaid: 3, paused: 4 };
 
 /** The subscription that counts, from everything a customer has: a live one before an ended one, then the newest. */
-export function read(subs: StripeResult[], customer: StripeResult): Read | null {
+export function read(subs: StripeResult[], customer: StripeResult, seen?: string): Read | null {
   const real = subs.filter((s) => s.status !== "incomplete" && s.status !== "incomplete_expired"); // never paid: as if it wasn't there
   const s = [...real].sort((a, b) => (RANK[a.status] ?? 9) - (RANK[b.status] ?? 9) || (b.created ?? 0) - (a.created ?? 0))[0];
   if (!s) return null;
@@ -90,18 +95,19 @@ export function read(subs: StripeResult[], customer: StripeResult): Read | null 
   const inv = (typeof s.latest_invoice === "object" ? s.latest_invoice : null) as StripeResult | null;
   const failed = (alive && !ok) || (s.status === "canceled" && s.cancellation_details?.reason === "payment_failed");
   // The subscription's own card is the one Stripe charges; the customer's is used when it has none. "Update card" sets the
-  // customer's, so when that's the newer one it takes over (wpBilling.ts).
+  // customer's, so when that's the newer one, or another they had and chose there, it takes over (wpBilling.ts).
   const obj = (x: unknown) => (x && typeof x === "object" ? x as StripeResult : null);
   const own = obj(s.default_payment_method), theirs = obj(customer.invoice_settings?.default_payment_method);
-  const newer = !!own && !!theirs && own.id !== theirs.id && (theirs.created ?? 0) > (own.created ?? 0), pm = newer ? theirs : own ?? theirs;
+  const chose = !!theirs && seen !== undefined && theirs.id !== seen;
+  const newer = !!own && !!theirs && own.id !== theirs.id && (chose || (theirs.created ?? 0) > (own.created ?? 0)), pm = newer ? theirs : own ?? theirs;
   return {
     subId: String(s.id), itemId: item ? String(item.id) : null, status: String(s.status), alive, ok,
     kind: kindOf in PLAN_NAMES ? kindOf as PlanKind : null, every: price.recurring?.interval === "year" ? "year" : "month", cents: Number(price.unit_amount ?? 0),
     periodEnd: ms(item?.current_period_end ?? s.current_period_end), cancelAt: ms(s.cancel_at) ?? (s.cancel_at_period_end ? ms(item?.current_period_end ?? s.current_period_end) : null),
     endedAt: alive ? null : ms(s.ended_at) ?? ms(s.canceled_at) ?? Date.now(),
     failedAt: failed ? ms(inv?.status_transitions?.finalized_at) ?? ms(inv?.created) ?? Date.now() : null,
-    charged: s.status === "active", more: real.filter((x) => ALIVE.includes(x.status)).length > 1,
+    charged: s.status === "active" && inv?.status === "paid" && (inv.amount_paid ?? 0) > 0, more: real.filter((x) => ALIVE.includes(x.status)).length > 1,
     card: pm?.card ? { brand: String(pm.card.brand ?? "card"), last4: String(pm.card.last4 ?? "") } : null,
-    newCard: newer ? String(theirs!.id) : null, cardAt: ms(pm?.created),
+    newCard: newer ? String(theirs!.id) : null, cardId: pm ? String(pm.id) : null, cardAt: ms(pm?.created), theirs: theirs ? String(theirs.id) : null, chose, held: s.metadata?.wp_held === "1",
   };
 }

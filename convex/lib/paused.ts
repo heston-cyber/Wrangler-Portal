@@ -17,6 +17,9 @@ export const pausedError = () => new ConvexError(PAUSED);
 
 type Db = Pick<QueryCtx["db"] | MutationCtx["db"], "query">;
 
+/** `by` on a pause the clock made for not paying (MT5, lib/wpBill.ts), so paying ends that one and never one the platform
+ *  admin made. */
+export const BY_BILLING = "billing";
 /** The pause a business is under now, or null. */
 export async function pauseOf(ctx: { db: Db }, businessId: Id<"businesses"> | null | undefined): Promise<Doc<"businessPauses"> | null> {
   if (!businessId) return null;

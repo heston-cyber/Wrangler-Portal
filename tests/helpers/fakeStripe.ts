@@ -36,7 +36,7 @@ export function fakeStripe() {
       if (!trial) s.bill(sub, "paid");
       return sub;
     },
-    bill(sub: R, status: string, created = now()) { const i = { id: id("in"), customer: sub.customer, subscription: sub.id, status, created, status_transitions: { finalized_at: created } }; s.invoices[i.id] = i; sub.latest_invoice = i.id; return i; },
+    bill(sub: R, status: string, created = now()) { const i = { id: id("in"), customer: sub.customer, subscription: sub.id, status, created, amount_paid: status === "paid" ? 3900 : 0, status_transitions: { finalized_at: created } }; s.invoices[i.id] = i; sub.latest_invoice = i.id; return i; },
   };
   const view = (sub: R, expand: boolean) => (expand ? { ...sub, latest_invoice: s.invoices[sub.latest_invoice] ?? null, default_payment_method: s.cards[sub.default_payment_method] ?? null } : sub);
   const no = (status: number, code: string, message = code) => new Response(JSON.stringify({ error: { code, message } }), { status });
@@ -51,11 +51,14 @@ export function fakeStripe() {
     if (a === "customers") {
       if (method === "POST" && !b) return made({ id: id("cus"), ...f, invoice_settings: {} }, s.customers);
       const cus = s.customers[b];
+      if (cus?.deleted) return { id: b, deleted: true };
       return cus ? { ...cus, invoice_settings: { default_payment_method: s.cards[cus.invoice_settings.default_payment_method] ?? null } } : no(404, "resource_missing");
     }
     if (a === "subscriptions") {
       if (!b) return { data: values(s.subs).filter((x) => x.customer === f.customer && (f.status === "all" || x.status !== "canceled")).map((x) => view(x, !!f.expand)) };
       const sub = s.subs[b];
+      if (method === "GET") return sub ?? no(404, "resource_missing");
+      if (method === "DELETE" && sub.status === "canceled") return no(404, "resource_missing");
       if (method === "DELETE") Object.assign(sub, { status: "canceled", ended_at: now(), cancellation_details: { reason: "cancellation_requested" } });
       else Object.assign(sub, f);
       return sub;
@@ -63,12 +66,12 @@ export function fakeStripe() {
     if (a === "invoices") {
       if (!b) return { data: values(s.invoices).filter((x) => (!f.subscription || x.subscription === f.subscription) && (!f.customer || x.customer === f.customer) && (!f.status || x.status === f.status)) };
       const inv = s.invoices[b], sub = s.subs[inv.subscription];
-      if (method === "DELETE") { delete s.invoices[b]; return {}; }
-      if (c === "void") inv.status = "void";
+      if (method === "DELETE") return no(400, "invoice_not_editable"); // a subscription's draft is never deleted
+      if (c === "void") { if (inv.status !== "open") return no(400, "invoice_not_editable"); inv.status = "void"; }
       if (c === "finalize") inv.status = "open";
       if (c === "pay") {
         if (s.declined.has(sub.default_payment_method)) return no(402, "card_declined");
-        inv.status = "paid"; if (inv.id === sub.latest_invoice) sub.status = "active";
+        Object.assign(inv, { status: "paid", amount_paid: 3900 }); if (inv.id === sub.latest_invoice) sub.status = "active";
       }
       return inv;
     }

@@ -22,6 +22,15 @@ export async function readOnlyNow(ctx: { db: Db }): Promise<Set<string>> {
   if (process.env.WP_BILLING !== "on") return new Set();
   return new Set((await ctx.db.query("wpBilling").withIndex("by_stage", (q) => q.eq("stage", "readonly")).collect()).map((b) => b.businessId as string));
 }
-/** The emails a read-only business still sends: codes, signed copies and receipts (lib/newLimits.ts ALWAYS_SENT), and the
- *  notice a client gets before a subscription charges them. */
-export const STILL_SENT: ReadonlySet<string> = new Set(["subscription-upcoming"]);
+/** For what staff may still do one way only while read-only: take a link or someone's access away, but not give it back. */
+export async function refuseReadOnly(ctx: { db: Db }, businessId: Id<"businesses"> | null | undefined) {
+  if (await isReadOnly(ctx, businessId)) throw readOnlyError();
+}
+/** The emails a read-only business still sends, besides codes, signed copies and receipts (lib/newLimits.ts ALWAYS_SENT):
+ *  what follows from its clients signing, booking and paying, never something its staff send (they can't, lib/functions.ts). */
+const STILL_SENT = new Set([
+  "ws-invite", // the next signer's turn, once the one before has signed
+  "subscription-upcoming", "subscription-failed", "subscription-failed-owner", "subscription-cancelled", "payment-failed", "owner-paid",
+  "export_ready",
+]);
+export const stillSent = (kind: string) => STILL_SENT.has(kind) || /^(ws-owner|call)[-_]/.test(kind);

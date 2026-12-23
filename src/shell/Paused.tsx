@@ -10,6 +10,7 @@ import { errText } from "../lib/errText";
 import { inIphoneApp } from "../lib/inApp";
 import { lazy } from "../lib/lazy";
 import { PlanCards, type Plan } from "../modules/plan/Plan";
+import { dayOf } from "../modules/plan/words";
 import { Modal, useToast } from "../ui/kit";
 import { Button, DialogHeader } from "../ui/wp";
 import { ResetNotice } from "../modules/security/TwoStep";
@@ -28,6 +29,7 @@ export function PausedHome({ paused, onSignOut }: { paused: PausedAs; onSignOut:
     <SystemPage icon="lock" eyebrow="WranglerPortal" title={`${paused.name} is paused.`}
       body={unpaid ? "Its plan isn't paid. Everything in it is kept, and it comes back as you left it when you choose a plan." : staff ? "Nobody can use it right now and it isn't sending anything. Everything in it is kept, and it comes back as you left it. Reply to any email from WranglerPortal to ask about it."
         : `You can't open it right now. If you need something, ask ${paused.name}.`}>
+      {unpaid?.deleteAt && <p className="wp-small secondary">You asked to delete it, and that happens {dayOf(unpaid.deleteAt)}. To keep it, choose a plan before then and cancel the deletion in Settings, Your data.</p>}
       {unpaid && !inIphoneApp() && <ChooseToReturn plan={unpaid} />}
       <PlaceSwitch />
       {paused.papers && <PausedPapers />}

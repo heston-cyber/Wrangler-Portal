@@ -10,7 +10,7 @@ import { v, ConvexError } from "convex/values";
 import { nameKey } from "./lib/names";
 import { pausedNow } from "./lib/paused";
 import { readOnlyNow } from "./lib/readOnly";
-import { OVER_VIDEO, UPLOADS_GOING, noRoomFor } from "./lib/newLimits";
+import { UPLOADS_GOING, isNoRoom, noRoomFor } from "./lib/newLimits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMe, requireOwner, ownerStep } from "./lib/access";
 import { bunnyCall, bunnyEnv } from "./bunny";
@@ -1509,7 +1509,7 @@ export const importFile = internalAction({
         await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: { status: "skipped", reason: "Removed from Dropbox before it was imported." } });
         return { result: "removed before import" };
       }
-      const limit = e instanceof ConvexError && (e.data === OVER_VIDEO || e.data === UPLOADS_GOING) ? String(e.data) : null; // MT4-D5: filled up while this one was on its way
+      const limit = e instanceof ConvexError && (isNoRoom(e.data) || e.data === UPLOADS_GOING) ? String(e.data) : null; // MT4-D5: filled up while this one was on its way
       await ctx.runMutation(internal.dropbox.patchFile, { fileId, patch: limit === UPLOADS_GOING ? later() : { status: limit ? "skipped" : "failed", reason: limit ?? errText(e) } });
       return { result: `failed: ${errText(e)}` };
     }
