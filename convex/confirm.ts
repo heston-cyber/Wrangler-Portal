@@ -17,6 +17,7 @@ import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireOwner, viewerOf } from "./lib/access";
+import { freshStep } from "./lib/twoStep";
 import { audit } from "./lib/audit";
 import { SITE } from "./lib/site";
 import { sha256Hex } from "./lib/hash";
@@ -343,6 +344,8 @@ export const confirm = mutation({
     if (r.expiresAt <= Date.now()) throw new ConvexError("That request ran out. Ask Claude again.");
     const k = KINDS[r.kind];
     if (!k) throw new ConvexError("That can't be done here.");
+    // Two-step sign-in: who's on the team and what they can do asks for a second step on the site (team.ts), so here too.
+    if (r.kind === "site" && siteAction(r.targetId).startsWith("team.")) await freshStep(ctx);
     const p = await k.preview(ctx, r.targetId, r.payload); // throws when it can't be done any more
     const live = await hashOf(p);
     if (live !== r.hash) throw new ConvexError("It changed since Claude asked. Check it, then ask Claude again (or do it yourself).");

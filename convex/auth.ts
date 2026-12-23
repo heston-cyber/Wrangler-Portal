@@ -7,6 +7,7 @@ import { Email } from "@convex-dev/auth/providers/Email";
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
 import { internal } from "./_generated/api";
 import { silentStart } from "./lib/silent";
+import { clearDay } from "./lib/rate";
 import type { Id } from "./_generated/dataModel";
 import { ConvexError } from "convex/values";
 import { platformBrand, type MailBrand } from "./lib/mail";
@@ -162,6 +163,7 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         // up to an hour). "verification" is called only once the code has been checked; asking for a code is "email" and
         // changes nothing (tested: S6).
         if (args.type === "verification") {
+          await clearDay(ctx, "secondStep", uid); // someone with only the old password may have used up the day's set-up codes
           for (const a of await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", uid).eq("provider", "password")).collect())
             for (const r of await ctx.db.query("authRateLimits").withIndex("identifier", (q) => q.eq("identifier", a._id)).collect()) await ctx.db.delete(r._id);
         }

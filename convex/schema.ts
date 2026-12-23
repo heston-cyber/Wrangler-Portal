@@ -2921,6 +2921,7 @@ export default defineSchema({
     label: v.string(),
     createdAt: v.number(),
     fails: v.optional(v.number()),
+    sessionId: v.optional(v.id("authSessions")), // the sign-in it was turned on in, or last seen in (bell.here)
   }).index("by_user", ["userId"]).index("by_endpoint", ["endpoint"]),
   // The portal's own Web Push key pair (VAPID), made on the server the first time it's needed; never in chat or the repo.
   pushKeys: defineTable({ publicKey: v.string(), privateKey: v.string(), createdAt: v.number() }),
@@ -2980,17 +2981,31 @@ export default defineSchema({
     pinHash: v.optional(v.string()),
     pinKey: v.optional(v.string()),      // second review L2: which server secret the hash was made with (a short tag)
     passkeys: v.array(v.object({ id: v.string(), publicKey: v.string(), counter: v.number(), transports: v.optional(v.array(v.string())), device: v.string(), at: v.number(), proved: v.optional(v.boolean()) })), // proved: added right after proving who they were, so it counts as a second step (lib/secondStep.ts)
-    challenge: v.optional(v.object({ value: v.string(), at: v.number() })), // adding a passkey, waiting for its answer
+    challenge: v.optional(v.object({ value: v.string(), at: v.number(), step: v.optional(v.boolean()) })), // adding a passkey, waiting for its answer (step: it's to be a second step)
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
   // Dec 22: a second step this sign-in passed, or is in the middle of (secondStep.ts). One row per sign-in, gone a day later.
   secondSteps: defineTable({
     userId: v.id("users"), sessionId: v.id("authSessions"), // the app's own session, when a page was opened by one
-    method: v.optional(v.union(v.literal("passkey"), v.literal("app"), v.literal("recovery"), v.literal("email"))), at: v.optional(v.number()), // the last one passed
+    method: v.optional(v.union(v.literal("passkey"), v.literal("app"), v.literal("recovery"), v.literal("email"))), at: v.optional(v.number()), by: v.optional(v.id("authSessions")), // the last one passed, and in which page or app: the others of that sign-in can't use it
     codeHash: v.optional(v.string()), codeUntil: v.optional(v.number()), sentAt: v.optional(v.number()), tries: v.number(),
     challenge: v.optional(v.object({ value: v.string(), at: v.number() })), // a passkey waiting for its answer
     updatedAt: v.number(),
   }).index("by_session", ["sessionId"]).index("by_user", ["userId"]).index("by_updated", ["updatedAt"]),
+  // Two-step sign-in (MF, Dec 22; twoStep.ts): one row per login that set something up. Passkeys are handBack's.
+  twoStep: defineTable({
+    userId: v.id("users"),
+    onAt: v.optional(v.number()),               // they turned it on: every sign-in of theirs is asked
+    app: v.optional(v.object({ box: v.string(), at: v.number(), last: v.number() })), // the authenticator's key, locked (lib/secretBox.ts); last: the newest 30-second window used, never taken twice
+    pending: v.optional(v.object({ box: v.string(), at: v.number() })),               // one being set up, not proved yet
+    codes: v.optional(v.array(v.string())), codesAt: v.optional(v.number()), codesKey: v.optional(v.string()), codesKept: v.optional(v.boolean()), // recovery codes left, as hashes; which secret made them (a tag); they said they kept them
+    fails: v.number(), waitUntil: v.optional(v.number()),                             // wrong codes in a row, and the wait after five
+    resetDue: v.optional(v.number()), resetHash: v.optional(v.string()), // the admin's reset, a day away; resetHash: the emailed link that stops it
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]).index("by_reset", ["resetHash"]),
+  // The sign-ins that passed their second step (lib/twoStep.ts owedStep). The app's own session, for the pages it opened.
+  stepDoors: defineTable({ userId: v.id("users"), sessionId: v.id("authSessions"), at: v.number() })
+    .index("by_session", ["sessionId"]).index("by_user", ["userId"]).index("by_at", ["at"]),
   // A change of sign-in email waiting for its 6-digit code (sent to the new address; 10 minutes; 5 tries).
   emailChanges: defineTable({
     userId: v.id("users"),

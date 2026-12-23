@@ -9,12 +9,13 @@ import { Modal } from "../../ui/kit";
 import { ago } from "../../lib/format";
 import { copy, KeyLine, PORTAL_MCP_URL as CONNECTOR_URL } from "./Settings";
 import { errText } from "../../lib/errText";
+import { useStepUp } from "../../ui/StepUp";
 
 
 export function PortalConnectorPanel({ show }: { show: (m: string) => void }) {
   const PORTAL_MCP_URL = CONNECTOR_URL; // read at render: Settings.tsx imports this file too
   const keys = useQuery(api.portalKeys.listKeys, {});
-  const createKey = useAction(api.portalKeys.createKey);
+  const createKey = useStepUp(useAction(api.portalKeys.createKey));
   const revokeKey = useMutation(api.portalKeys.revokeKey);
   const [made, setMade] = useState<string | null>(null);
   // 8d: how long a new key works (Heston to confirm the start: 90 days).

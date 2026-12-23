@@ -205,6 +205,7 @@ describe("MT1 re-review: the iPhone alert, run for a business", () => {
       "demoAssets.cuts", "demoAssets.list", "demoAssets.save", // demo.ts and demoAssets.ts
       "guests.dropCode", "guests.issueCode", // guests.ts's plain action
       "security.startEmailChangeCore", // security.startEmailChange, a plain action
+      "twoStep.setReset", "twoStep.runReset", "twoStep.emergencyReset", // about a login, no business: twoStep.adminReset (plain), its jobs, and the Convex dashboard
     ]);
     const plain: string[] = [], missing: string[] = [];
     for (const f of (readdirSync("convex", { recursive: true }) as string[]).filter((x) => x.endsWith(".ts") && !x.startsWith("_generated"))) {

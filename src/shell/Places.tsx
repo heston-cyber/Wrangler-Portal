@@ -135,7 +135,8 @@ export function usePlaceGate<M>(me: M): { me: M; wait: boolean; moved: boolean; 
   const moved = !!mine && !!here && !!shown.current?.id && shown.current.id !== here.id;
   if (!moved && !moving) kept.current = me;
   useEffect(() => {
-    if (mine === undefined || followed.current) return;
+    // Two-step sign-in: a link's business waits until the second step is passed (until then they have no places here).
+    if (mine === undefined || followed.current || (me as { step?: string | null } | null | undefined)?.step) return;
     followed.current = true;
     const q = new URLSearchParams(window.location.search), want = q.get("in"), side = q.get("side");
     const at = mine?.places ?? [];
@@ -146,7 +147,7 @@ export function usePlaceGate<M>(me: M): { me: M; wait: boolean; moved: boolean; 
     if (to) { void moveTo(() => go({ to: to!.id }), clean).catch(() => setFollow(false)); return; }
     if (clean !== strip()) window.history.replaceState(null, "", clean);
     setFollow(false);
-  }, [mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mine, (me as { step?: string | null } | null | undefined)?.step]); // eslint-disable-line react-hooks/exhaustive-deps
   const old = mine?.places.find((p) => p.id === shown.current?.id) ?? null;
   return {
     me: kept.current, wait: mine === undefined || (follow && /[?&](in|side)=/.test(window.location.search)),
