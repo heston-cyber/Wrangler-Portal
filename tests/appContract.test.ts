@@ -28,6 +28,9 @@ const EVENT: Record<string, Arg> = {
   visibility: { type: "oneOf:default,public,private", optional: true }, conference: { type: "oneOf:meet,zoom,none", optional: true },
 };
 
+/** What a picture or a folder of them can be linked to (the C-153 contract). */
+const PICTURE_ON: Arg = { type: "oneOf:project,shoot,task,canvas,client,lead,place,shotList,creativeDoc,todoList,note,meeting" };
+
 export const APP_CONTRACT: Record<string, Fn> = {
   // N1 (apps repo mobile/src/portal/api.ts, checked at portal 496e124)
   "users:me": { kind: "query", args: {} },
@@ -210,6 +213,22 @@ export const APP_CONTRACT: Record<string, Fn> = {
   "switcher:accept": { kind: "mutation", args: { invite: { type: "string" } } },
   "switcher:decline": { kind: "mutation", args: { invite: { type: "string" } } },
   "switcher:leave": { kind: "mutation", args: { from: { type: "string" } } },
+  // C-153 (Dec 23, Production tools thread): the phone's captures saved to WP's Pictures, from iPhone build 23.
+  "pictures:have": { kind: "query", args: { keys: { type: "strings" } } },
+  "pictures:folders": { kind: "query", args: {} },
+  "pictures:addFolder": { kind: "mutation", args: { name: { type: "string" }, key: { type: "string", optional: true } } },
+  "pictures:renameFolder": { kind: "mutation", args: { folderId: { type: "string" }, name: { type: "string" } } },
+  "pictures:removeFolder": { kind: "mutation", args: { folderId: { type: "string" } } },
+  "pictures:uploadUrl": { kind: "mutation", args: {} },
+  "pictures:save": { kind: "mutation", args: { storageId: { type: "id:_storage" }, thumbId: { type: "id:_storage", optional: true }, key: { type: "string" }, tool: { type: "oneOf:viewfinder,meter,sun" }, name: { type: "string" }, facts: { type: "strings" },
+    at: { type: "number" }, w: { type: "number" }, h: { type: "number" }, folderId: { type: "string", optional: true }, to: { type: "object", optional: true } } },
+  "pictures:rename": { kind: "mutation", args: { id: { type: "string" }, name: { type: "string" } } },
+  "pictures:move": { kind: "mutation", args: { ids: { type: "strings" }, folderId: { type: "orNull:string" } } },
+  "pictures:remove": { kind: "mutation", args: { ids: { type: "strings" } } },
+  "pictureLinks:targets": { kind: "query", args: { q: { type: "string", optional: true }, kind: { ...PICTURE_ON, optional: true } } },
+  "pictureLinks:link": { kind: "mutation", args: { ids: { type: "strings", optional: true }, folderId: { type: "string", optional: true }, kind: PICTURE_ON, itemId: { type: "string" } } },
+  "pictureLinks:unlink": { kind: "mutation", args: { id: { type: "string", optional: true }, folderId: { type: "string", optional: true }, kind: PICTURE_ON, itemId: { type: "string" } } },
+  "pictureLinks:of": { kind: "query", args: { id: { type: "string", optional: true }, folderId: { type: "string", optional: true } } },
 };
 
 type FieldType = { type: string; tableName?: string; value?: unknown };
@@ -369,6 +388,12 @@ describe("app contract", () => {
     for (const p of ["/s/*", "/review/*", "/inbox", "/sign/*"]) expect(paths).toContain(p);
     // The page an app opens for itself is never a link back into the app.
     expect(paths.some((p: string) => p.startsWith("/app-handoff"))).toBe(false);
+  });
+
+  test("pictures.save's `to` still takes what a picture is saved for", async () => {
+    const to = (JSON.parse((await load("pictures:save"))!.exportArgs()) as { value: Record<string, Field> }).value.to.fieldType.value as Record<string, Field>;
+    expect(Object.keys(to).filter((k) => !to[k].optional).sort()).toEqual(["id", "kind"]);
+    expect([accepts(to.kind.fieldType, PICTURE_ON), to.id.fieldType.type]).toEqual([true, "string"]);
   });
 
   test("the test itself notices a break", async () => {
