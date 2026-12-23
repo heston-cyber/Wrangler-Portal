@@ -183,6 +183,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "signup.page": { pages: [], args: () => ({}) }, // MT4: Request an invite and Create your account, open to anyone (signup.test.ts)
   "limits.mine": { pages: ["owner"], args: () => ({}) }, // MT4: null for a business without starting limits
   "pausedPapers.mine": { pages: [], args: () => ({}) }, // MT4: only on a paused business's page (paused.test.ts)
+  "macDownload.state": { pages: ["owner", "clientHome"], args: () => ({}) }, // Dec 23: Settings › Downloads, everyone's own answer
   "macDownload.people": { pages: [], args: () => ({}) }, // Dec 22: Admin › Mac download, the platform admin only (macDownload.test.ts)
   "macDownload.lookup": { pages: [], args: () => "skip" }, // the same page's Invite someone dialog
   "yourData.safetyExports": { pages: [], args: () => ({}) }, // MT1: Admin › Deleted businesses, the platform admin only (yourData.test.ts)

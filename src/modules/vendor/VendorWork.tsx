@@ -6,6 +6,7 @@ import { SignInRows } from "../security/Security";
 import { TwoStepRow } from "../security/TwoStep";
 import { DeleteAccountRow } from "../account/DeleteAccount";
 import { SetUpAgainRow } from "../../shell/DeviceSetup";
+import { MacDownloadRow } from "../settings/Downloads";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -291,7 +292,7 @@ export function VendorSettings() {
           </div>
           <div className="col right">
             {/* Phase 5e step 2: the same Password and Email rows as everyone's (842:11010, vendors assumed the same) */}
-            <Card label="Sign-in" head={<SectionHead label="Sign-in" />}><SignInRows show={show} /><TwoStepRow show={show} /><SetUpAgainRow /></Card>
+            <Card label="Sign-in" head={<SectionHead label="Sign-in" />}><SignInRows show={show} /><TwoStepRow show={show} /><SetUpAgainRow /><MacDownloadRow show={show} /></Card>
             <Card label="Help" head={<SectionHead label="Help" />}>
               <ListRow className="ilead" lead={{ icon: "info" }} to="/vendor/help" chevron title="Help" meta="Short guides: bookings, briefings, invoices and your W-9." />
             </Card>
