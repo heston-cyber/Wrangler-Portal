@@ -118,6 +118,10 @@ export const hasDetails = (r: { title: string; location?: string; description?: 
 export const heldBack = (r: Parameters<typeof hasDetails>[0] & { readOnly?: boolean; visibility?: string }, busyOnly: boolean) =>
   busyOnly || (!hasDetails(r) && !!r.readOnly && r.visibility === "private");
 
+/** Dec 23: whether this person may show a calendar of the main account: the owner any, a teammate one that's on, one a
+ *  teammate hid, or the one shoots go on. The others aren't on a teammate's lists at all. */
+export const mayShow = (me: { team?: unknown }, c: { calendarId?: string }, x: { id: string; on: boolean; teamHid?: boolean }) => !me.team || x.on || !!x.teamHid || x.id === c.calendarId;
+
 /** An added account's calendar, as WP names it everywhere. Here, not in calendarAccounts, so files that calendar.ts itself
  *  loads (the data export) can use it without the two loading each other. */
 export const calKey = (accountId: string, raw: string) => `acct:${accountId}:${raw}`;

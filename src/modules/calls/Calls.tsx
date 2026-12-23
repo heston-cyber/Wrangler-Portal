@@ -357,7 +357,7 @@ export function CallSettings({ show }: { show: (m: string) => void }) {
         <div className="panel bc-panel">
           <span className="wp-eyebrow">Calendar checked for busy times</span>
           <div className="bc-row"><span className="l"><b>{s.calendar ? `${s.calendar.checkName ?? "Your calendar"} · Google Calendar` : "No calendar connected"}</b><small>Times already taken on this calendar are not offered</small></span>
-            <span className="v">{s.calendar && s.calendar.list.length > 1 && <select className="input bc-sel" aria-label="Calendar checked" value={cal} onChange={(e) => setCal(e.target.value)}>{s.calendar.list.map((c) => <option key={c.id} value={c.id}>{c.name}{c.primary ? " (main)" : ""}</option>)}</select>}</span></div>
+            <span className="v">{s.calendar && s.calendar.list.length > (s.calendar.checkId ? 1 : 0) && <select className="input bc-sel" aria-label="Calendar checked" value={cal} onChange={(e) => setCal(e.target.value)}>{!s.calendar.checkId && <option value="">Keep the one it is</option>}{s.calendar.list.map((c) => <option key={c.id} value={c.id}>{c.name}{c.primary ? " (main)" : ""}</option>)}</select>}</span></div>
           {s.calendar?.writeName && <p className="wp-small secondary bc-note">Booked calls go on {s.calendar.writeName}, the calendar picked in Settings › Calendar, with a Google Meet link.</p>}
           {s.readError && <p className="wp-small error bc-note">The last read of your calendar didn't work: {s.readError}</p>}
         </div>

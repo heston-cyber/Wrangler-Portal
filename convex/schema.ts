@@ -1633,6 +1633,7 @@ export default defineSchema({
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): shared as busy times only (Google sends no titles or details)
       answers: v.optional(v.boolean()),       // C-123 (Dec 22): read since the portal began noting unanswered invites (until then: read once more in full)
       removed: v.optional(v.boolean()),       // Dec 22: taken off WP's lists (nothing changes in Google). Always hidden; can be put back
+      teamHid: v.optional(v.boolean()),       // Dec 23: a teammate hid it, so the team may show it again (calendarSync.mayShow). Without it, a hidden one is the owner's to show
       parts: v.optional(v.boolean()),         // C-174 (Dec 23): a part of WP (Tasks, Marketing, Shoots) shows it, so it's read though the main calendar may hide it
       shownAt: v.optional(v.number()),        // Dec 22: when it was last shown or put back: a read begun before that doesn't count as up to date
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
