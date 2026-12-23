@@ -71,7 +71,7 @@ describe("Pictures (C-153): saving and folders", () => {
     // The very same call twice (the answer was lost on the way) keeps its files too.
     expect(await w.heston.mutation(api.pictures.save, { ...a, thumbId })).toEqual({ id: first.id, again: true });
     expect(await alive(w, a.storageId)).toBe(true);
-    expect(await w.heston.query(api.pictures.have, { keys: [a.key, "capture-none-key"] })).toEqual([{ key: a.key, id: first.id, folderId: null }]);
+    expect(await w.heston.query(api.pictures.have, { keys: [a.key, "capture-none-key"] })).toEqual([{ key: a.key, id: first.id, name: a.name, folderId: null }]);
     const lib = await w.heston.query(api.pictures.library, {});
     expect(lib.pictures).toMatchObject([{ _id: first.id, name: a.name, tool: "viewfinder", facts: ["35 mm", "f/2.8"], at: a.at, w: 1920, h: 1080, by: "Heston", mine: true, folderId: null }]);
     expect(lib.pictures[0].url).not.toBe(lib.pictures[0].thumb);

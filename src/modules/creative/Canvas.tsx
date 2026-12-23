@@ -27,6 +27,7 @@ import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
 import { holdMs } from "../../lib/inApp";
 import { AttachDialog } from "../projects/Homes";
+import { usePicturesWindow } from "../pictures/shared";
 import { HomeSelect, HomeTag, copyText, shareUrl } from "./parts";
 
 import { BOARD, type CanvasItem, type CanvasType } from "../../../convex/lib/canvas";
@@ -139,6 +140,14 @@ export function CanvasPage({ canvasId }: { canvasId: string }) {
   const [ask, confirmNode] = useConfirm();
   const [dialog, setDialog] = useState<null | "share" | "move" | "rename">(null);
   const [nameDraft, setNameDraft] = useState("");
+  // C-153: pictures linked to this board, and putting one on it (its own copy, like any photo added to a board).
+  const bring = useRef<((files: File[]) => Promise<void>) | null>(null);
+  const pictures = usePicturesWindow(c ? { kind: "canvas", id: canvasId, where: c.name, show, place: async (p) => {
+    const r = p.url ? await fetch(p.url) : null;
+    if (!r?.ok || !bring.current) throw new Error("That picture couldn't be read. Try again.");
+    const b = await r.blob();
+    await bring.current([new File([b], `${p.name}.${b.type === "image/png" ? "png" : b.type === "image/webp" ? "webp" : "jpg"}`, { type: b.type })]);
+  } } : null);
   if (c === undefined) return <><TopBar><a {...linkProps("/creative")}>Creative planning</a><Sep /><a {...linkProps("/creative/canvas")}>Canvas and mood boards</a></TopBar><div className="wp-page"><SkeletonRows n={4} /></div></>;
   if (c === null) return <><TopBar><a {...linkProps("/creative")}>Creative planning</a><Sep /><a {...linkProps("/creative/canvas")}>Canvas and mood boards</a></TopBar><div className="wp-page"><EmptyState icon="creative" title="This board isn't here." actions={<Button onClick={() => navigate("/creative/canvas")}>All boards</Button>} /></div></>;
   const upload = async (file: File, onProgress: (p: number) => void) => {
@@ -155,7 +164,7 @@ export function CanvasPage({ canvasId }: { canvasId: string }) {
   };
   return (
     <>
-      <Board key={c._id} title={c.name} items={c.items as CanvasItem[]} rev={c.rev} files={c.files} docs={c.docs as Record<string, DocView>} docTools={{ home: c.home ? { type: c.home.type as "client" | "project" | "shoot" | "lead", id: c.home.id } : null }} canEdit uploads={{ upload, bytes: c.limits.bytes }}
+      <Board key={c._id} title={c.name} items={c.items as CanvasItem[]} rev={c.rev} files={c.files} docs={c.docs as Record<string, DocView>} bring={bring} docTools={{ home: c.home ? { type: c.home.type as "client" | "project" | "shoot" | "lead", id: c.home.id } : null }} canEdit uploads={{ upload, bytes: c.limits.bytes }}
         onSave={async (items, rev) => { const r = await save({ canvasId, items, rev }); if (r.ok && items.length < (c.items as CanvasItem[]).length) void dropUnused({ canvasId }); return r as SaveResult; }}
         top={(state) => (
           <TopBar right={<>
@@ -169,9 +178,11 @@ export function CanvasPage({ canvasId }: { canvasId: string }) {
         )} show={show} menu={[
           { label: "Rename", onClick: () => { setNameDraft(c.name); setDialog("rename"); } },
           { label: c.home ? "Move to…" : "Attach to…", onClick: () => setDialog("move") },
+          ...(pictures.has ? [{ label: "Pictures", onClick: pictures.open }] : []),
           { label: "Duplicate", onClick: () => void duplicate({ canvasId }).then((id) => navigate(`/creative/canvas/${id}`), (e) => show(errLine(e))) },
           { label: "Delete", danger: true, onClick: async () => { if (await ask({ title: `Delete ${c.name}?`, body: "Its photos and files go too, and every share link stops working.", yes: "Delete", danger: true })) { try { await remove({ canvasId }); navigate("/creative/canvas"); } catch (e) { show(errLine(e)); } } } },
         ]} />
+      {pictures.node}
       {dialog === "share" && <ShareCanvas c={c} onClose={() => setDialog(null)} show={show} />}
       {dialog === "move" && <AttachDialog kind="canvas" id={c._id} name={c.name} hasHome={!!c.home} onClose={() => setDialog(null)} show={show} />}
       {dialog === "rename" && <Modal onClose={() => setDialog(null)} label="Rename" width={440}><form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void rename({ canvasId, name: nameDraft }).then(() => setDialog(null), (er) => show(errLine(er))); }}>
@@ -325,7 +336,8 @@ const SHAPES = new Set(["box", "ellipse"]);
 const LINES = new Set(["arrow", "line"]);
 type Style = { color: string; fill: string | null; stroke: number; dash: "solid" | "dashed" | "dotted"; rough: 0 | 1 | 2; round: boolean; opacity: number; size: "S" | "M" | "L" | "XL"; note: string; rows: number; cols: number };
 
-function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdit, uploads, onSave, top, show, menu, docs = {}, docTools }: {
+function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdit, uploads, onSave, top, show, menu, docs = {}, docTools, bring }: {
+  bring?: React.MutableRefObject<((files: File[]) => Promise<void>) | null>;
   title: string; items: CanvasItem[]; rev: number; files: Record<string, string | null>; canEdit: boolean; uploads?: Uploads;
   docs?: Record<string, DocView>; docTools?: { home: { type: "client" | "project" | "shoot" | "lead"; id: string } | null };
   onSave: (items: CanvasItem[], rev: number) => Promise<SaveResult>; top: (state: React.ReactNode) => React.ReactNode; show: (t: string) => void; menu?: BoardMenuItem[];
@@ -741,6 +753,7 @@ function Board({ title, items: initial, rev: initialRev, files: fileUrls, canEdi
       } catch (e) { onRow?.(f.name, errLine(e)); if (!onRow) show(errLine(e)); }
     }
   };
+  if (bring) bring.current = (list) => uploadMany(list);
   const onDrop = (e: React.DragEvent) => { e.preventDefault(); if (!canEdit || !uploads || !e.dataTransfer.files.length) return; void uploadMany(e.dataTransfer.files, toBoard(e.clientX, e.clientY)); };
   const addLink = (raw: string, at?: { x: number; y: number }) => {
     let u = raw.trim(); if (!u) return;

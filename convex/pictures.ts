@@ -30,8 +30,8 @@ export const have = query({
   args: { keys: v.array(v.string()) },
   handler: async (ctx, a) => {
     const { me, biz } = await team(ctx);
-    const out: Array<{ key: string; id: Id<"pictures">; folderId: Id<"pictureFolders"> | null }> = [];
-    for (const key of [...new Set(a.keys)].slice(0, 100)) { const p = await byKey(ctx, biz, me.userId, key); if (p) out.push({ key, id: p._id, folderId: p.folderId ?? null }); }
+    const out: Array<{ key: string; id: Id<"pictures">; name: string; folderId: Id<"pictureFolders"> | null }> = [];
+    for (const key of [...new Set(a.keys)].slice(0, 100)) { const p = await byKey(ctx, biz, me.userId, key); if (p) out.push({ key, id: p._id, name: p.name, folderId: p.folderId ?? null }); }
     return out;
   },
 });

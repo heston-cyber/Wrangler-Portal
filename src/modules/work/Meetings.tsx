@@ -13,6 +13,7 @@ import { Menu, MenuItem, useConfirm, useToast } from "../../ui/kit";
 import { Button, Card, EmptyState, PageHeader, SkeletonRows } from "../../ui/wp";
 import { Icon } from "../../ui/Icon";
 import { errLine } from "../../ui/hold";
+import { usePicturesWindow } from "../pictures/shared";
 import { changedAt } from "../../lib/noteList";
 import { VIEW_NAME, groups, invitable, only, peopleText, personKey, readPeople, rowWhen, whenText, type MeetingRow, type MeetingView, type Person } from "../../lib/meetingList";
 import { nowLocal } from "../production/calendarModel";
@@ -103,6 +104,7 @@ function MeetingSheet({ m, today, known, show, onGone }: { m: Full } & SheetProp
   const s = useAutosave(m, { what: "meeting", save: (rev, title, body) => save({ meetingId, rev, title, body }), copy }, show);
   const f = useFiles({ s, what: "meeting", list: m.fileList, show, attachUrl: () => attachUrl({ meetingId }), attach: (x) => attach({ meetingId, ...x }) });
   const [ask, confirmNode] = useConfirm();
+  const pictures = usePicturesWindow({ kind: "meeting", id: meetingId, where: s.title || "this meeting", show }); // C-153
   const [dialog, setDialog] = useState<"when" | "calendar" | null>(null);
   const up = (p: Omit<Parameters<typeof update>[0], "meetingId">, done?: string) => void update({ meetingId, ...p }).then(() => { if (done) show(done); }, (e) => show(errLine(e)));
   const tasks = useMemo(() => new Map(m.tasks.map((t) => [t._id as string, t])), [m.tasks]);
@@ -137,6 +139,7 @@ function MeetingSheet({ m, today, known, show, onGone }: { m: Full } & SheetProp
           {m.event?.url && <MenuItem icon={<Icon name="external" size={16} />} onSelect={() => window.open(m.event!.url!, "_blank", "noopener")}>Open the event in Google</MenuItem>}
           {m.canCalendar && !m.onCalendar && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => setDialog("calendar")}>Add to calendar</MenuItem>}
           {m.onCalendar && <MenuItem icon={<Icon name="calendar" size={16} />} onSelect={() => up({ offCalendar: true }, "It no longer follows the event. The event is still on the calendar.")}>Stop following the event</MenuItem>}
+          {pictures.has && <MenuItem icon={<Icon name="image" size={16} />} onSelect={pictures.open}>Pictures</MenuItem>}
           {m.canDelete && <><hr className="sep" /><MenuItem danger icon={<Icon name="trash" size={16} />} onSelect={() => void remove()}>Delete</MenuItem></>}
         </Menu>
       </header>
@@ -147,6 +150,7 @@ function MeetingSheet({ m, today, known, show, onGone }: { m: Full } & SheetProp
       <NoteEditor label="Meeting notes" body={s.body} pictures={f.pictures} tasks={tasks} makeTask={m.canMakeTask ? makeTask : undefined}
         onReady={(e) => { s.editor.current = e; }} onChange={s.onWords} onFiles={(x, inline) => void f.add(x, inline)} />
       <FileList files={files} busy={f.busy} what="meeting" ask={ask} show={show} detach={(fileId) => detach({ meetingId, fileId })} />
+      {pictures.node}
       {dialog === "when" && <WhenDialog meetingId={meetingId} now={m} onClose={() => setDialog(null)} />}
       {dialog === "calendar" && <CalendarDialog meetingId={meetingId} isPrivate={m.private} emails={invitable(m.people)} show={show} onClose={() => setDialog(null)} />}
       {confirmNode}
