@@ -811,7 +811,7 @@ textarea.input { height: auto; }
 .cal-arow > .wp-icon, .cal-facts .wp-icon, .cal-newpage .cal-back .wp-icon, .gst-row > .wp-icon, .msg-file .wp-icon, .msg-call > .wp-icon, .msg-opt .wp-icon,
 .yd-notice > .wp-icon, .yd-list li > .wp-icon, .ws-copysigners li > .wp-icon, .wp-stagewrap .wp-stage > .wp-icon, .sl-link .wp-icon, .sl-add .wp-icon,
 .hm-ghead > .wp-icon, .hm-plink > .wp-icon, .hm-khead > .wp-icon, .hm-row > .wp-icon, .hm-what li > .wp-icon, .hm-chip > .wp-icon, .sp-prep li .wp-icon,
-.sp-gl > .wp-icon:first-child, .sp-gl > .wp-icon:last-child, .sp-relhead > .wp-icon, .cv-dp-kind svg, .ob-checkrow > svg, .ob-checkrow > .icon, .ob-file > svg,
+.sp-gl > .wp-icon:first-child, .sp-gl > .wp-icon:last-child, .sp-relhead > .wp-icon, .cv-dp-kind svg, .ob-file > svg,
 .ob-file > .icon, .ob-banner > svg, .ob-banner > .icon, .gst-switch > .wp-icon, .gst-item > .wp-icon:first-child, .gst-item > .wp-icon:last-child,
 .csr-whole > .wp-icon:first-child, .bf-combo > .wp-icon, .flaghead svg, .wsb-insert > svg, .wst-head svg, .wp-sharelist .vline .go, .crv .wp-row .go,
 .pj-block .ghead .gtitle .go { color: var(--text-secondary); }
@@ -1886,6 +1886,53 @@ button.p, a.p { cursor: pointer; } .bgt-out button.p:hover b, .bgt-tr button.p:h
 .dls-foot { display: flex; justify-content: flex-end; padding: 8px 0 10px; border-top: 1px solid var(--border-hairline); }
 @media (prefers-reduced-motion: reduce) { .dls-ring.spin, .dls-row .bar.wait i { animation: none; } .dls-pop { animation-duration: 1ms; } }
 
+/* ---------- the setup tracker (Dec 23; Figma "SU2 · Setup tracker") ---------- */
+.sut-wrap { flex: 0 0 auto; display: inline-flex; }
+.topbar > .sut-wrap { margin-left: 8px; }
+.topbar > .crumbs + .sut-wrap { margin-left: auto; }
+.sut-pill { display: inline-flex; align-items: flex-start; gap: 8px; height: 36px; padding: 7px 12px 0 11px; border: 1px solid var(--border-hairline); border-radius: 10px; background: var(--surface-block); color: var(--text-primary); font: 500 12px/14px var(--font-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sut-pill > .wp-icon { margin-top: 2px; flex: none; }
+.sut-pill .n { display: grid; gap: 3px; min-width: 36px; text-align: left; }
+button.sut-pill { cursor: pointer; }
+button.sut-pill:hover, .sut-pill.on { background: var(--surface-block-hover); }
+button.sut-pill:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.sut-pill.all > .wp-icon { color: var(--text-success); }
+.sut-pill.all .sut-bar > i { background: var(--text-success); }
+.sut-bar { display: block; height: 3px; border-radius: 2px; background: var(--border-strong); overflow: hidden; }
+.sut-bar > i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .25s ease-out; }
+.sut-pop { position: fixed; z-index: 9990; width: 340px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 16px 8px 8px; background: var(--surface-float); border: 1px solid var(--border-hairline); border-radius: 14px; box-shadow: var(--shadow-float); color: var(--text-primary); animation: nlPop var(--dur-fast, 140ms) var(--ease-out, ease-out); }
+.sut-pop.phone { left: 16px; right: 16px; width: auto; max-width: none; }
+.sut-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px; }
+.sut-head b { font: 600 15px/22px var(--font-body); }
+.sut-head span { color: var(--text-secondary); font: 400 12px/17px var(--font-body); font-variant-numeric: tabular-nums; }
+.sut-bar.big { height: 4px; margin: 10px 10px; }
+.sut-pop ul { list-style: none; margin: 0; padding: 0; }
+.sut-pop hr { height: 1px; margin: 6px 10px; border: 0; background: var(--border-hairline); }
+.sut-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 35px; padding: 8px 10px; border-radius: 8px; font: 500 13px/19px var(--font-body); }
+.sut-row.first, .sut-row:not(.over):hover, .sut-row:has(a:focus-visible) { background: var(--surface-block-hover); }
+.sut-row a { flex: 1; min-width: 0; display: grid; color: var(--text-primary); text-decoration: none; }
+.sut-row a::after { content: ""; position: absolute; inset: 0; border-radius: 8px; } /* the whole row is the link */
+.sut-row a:focus-visible { outline: none; }
+.sut-row a:focus-visible::after { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+.sut-row .s { color: var(--text-secondary); font: 400 12px/17px var(--font-body); }
+.sut-dot { flex: none; width: 12px; height: 12px; margin: 2px; border: 1.5px solid var(--text-faint); border-radius: 50%; }
+.sut-row.first .sut-dot { border-color: var(--text-accent); }
+.sut-row .chev { flex: none; color: var(--text-faint); }
+.sut-skip { position: relative; z-index: 1; padding: 4px 6px; margin: -4px -6px; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); font: 500 12px/17px var(--font-body); cursor: pointer; }
+.sut-row:not(.first) .sut-skip { opacity: 0; } /* the drawing shows the first step's; the others' come with the pointer or the keyboard */
+.sut-row:hover .sut-skip, .sut-row:focus-within .sut-skip { opacity: 1; }
+.sut-skip:hover { color: var(--text-primary); background: var(--fill-chip-hover); }
+.sut-skip:focus-visible { outline: 2px solid var(--accent-ring); }
+.sut-row.over { min-height: 29px; padding: 5px 10px; color: var(--text-secondary); font-weight: 400; }
+.sut-row.over > .wp-icon { flex: none; color: var(--text-success); }
+.sut-row.over.skipped > .wp-icon { color: var(--text-faint); }
+.sut-row.over s { flex: 1; }
+.sut-skipped { font-size: 12px; color: var(--text-faint); }
+.wp-ptop .bar > .sut-wrap { order: 3; }
+@media (max-width: 820px) { .topbar .sut-wrap { display: none; } } /* phones have it in their own bar */
+@media (hover: none) { .sut-row:not(.first) .sut-skip { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sut-pop { animation-duration: 1ms; } .sut-bar > i { transition: none; } }
+
 /* ---------- C-093 (Heston, Dec 22): Apple's glass in the Mac app only (html[data-desk], main.tsx) ----------
    Apple's rule: glass is for the controls that float over the page (menus, pop-ups, bars, sheets, buttons on them). Cards,
    tables, lists, page text and the side menu stay solid. The rule near the top of this file takes every blur off, so each
@@ -1899,7 +1946,7 @@ button.p, a.p { cursor: pointer; } .bgt-out button.p:hover b, .bgt-tr button.p:h
   --gl-fill: rgba(40, 40, 43, .6); --gl-fill-thick: rgba(38, 38, 41, .8); --gl-hover: rgba(255, 255, 255, .11); --gl-line: rgba(255, 255, 255, .12);
   --gl-edge: inset 0 0 0 .5px rgba(255, 255, 255, .14), inset 0 1px 0 rgba(255, 255, 255, .16), 0 0 0 .5px rgba(0, 0, 0, .6), 0 14px 40px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3);
 }
-:root[data-desk] :is(.menu:not(.gm), .bell-panel, .pop-glass, .pjn-slash, .dls-pop, .toast, .selbar, .cv-toolbar, .cv-group, .cv-dd, .cv-panel, .cv-tablebar, .cv-help, .cv-menubtn > .cv-tbtn, .bf-menu, .tour, .wsb-pickcount, .wsb-pickactions) {
+:root[data-desk] :is(.menu:not(.gm), .bell-panel, .pop-glass, .pjn-slash, .dls-pop, .sut-pop, .toast, .selbar, .cv-toolbar, .cv-group, .cv-dd, .cv-panel, .cv-tablebar, .cv-help, .cv-menubtn > .cv-tbtn, .bf-menu, .tour, .wsb-pickcount, .wsb-pickactions) {
   background: var(--gl-fill); border-color: transparent; box-shadow: var(--gl-edge);
   -webkit-backdrop-filter: var(--gl-blur) !important; backdrop-filter: var(--gl-blur) !important;
 }
@@ -1909,9 +1956,9 @@ button.p, a.p { cursor: pointer; } .bgt-out button.p:hover b, .bgt-tr button.p:h
 /* the page scrolls under the top bar */
 :root[data-desk] .wp-shell:not(.overlay) .main > .topbar { background: color-mix(in srgb, var(--surface-base) 72%, transparent); -webkit-backdrop-filter: var(--gl-blur) !important; backdrop-filter: var(--gl-blur) !important; }
 /* buttons on that bar: round, and lit like glass (no second blur: glass isn't laid on glass) */
-:root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { border-radius: 999px; border-color: transparent; background: rgba(255, 255, 255, .5); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .7), 0 0 0 .5px rgba(0, 0, 0, .13), 0 1px 3px rgba(0, 0, 0, .07); }
-:root[data-desk][data-theme="dark"] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { background: rgba(255, 255, 255, .08); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .2), 0 0 0 .5px rgba(255, 255, 255, .1); }
-:root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn):is(:hover, .on, [aria-expanded="true"]) { background: var(--gl-hover); }
+:root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn, .sut-pill) { border-radius: 999px; border-color: transparent; background: rgba(255, 255, 255, .5); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .7), 0 0 0 .5px rgba(0, 0, 0, .13), 0 1px 3px rgba(0, 0, 0, .07); }
+:root[data-desk][data-theme="dark"] .topbar :is(.icon-btn, .dls-btn, .bell-btn, .sut-pill) { background: rgba(255, 255, 255, .08); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .2), 0 0 0 .5px rgba(255, 255, 255, .1); }
+:root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn, .sut-pill):is(:hover, .on, [aria-expanded="true"]) { background: var(--gl-hover); }
 /* and the pages' own icon buttons (⋯, filter, close, next and back): the same round, lit look. The small ones inside a
    row, a list or a menu stay plain: glass is for controls, not for content. */
 :root[data-desk] .icon-btn:not(.bare, .sm, .on, .topbar *, .menu *, .pick-pop *, .pjn-ghead *, .wsb-custom *, .vctl *, .wp-side *, .note *) { border-radius: 999px; border-color: transparent; background: rgba(255, 255, 255, .55); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .8), 0 0 0 .5px rgba(0, 0, 0, .15), 0 1px 3px rgba(0, 0, 0, .08); }
@@ -1924,11 +1971,13 @@ button.p, a.p { cursor: pointer; } .bgt-out button.p:hover b, .bgt-tr button.p:h
 :root[data-desk] .menu:not(.gm) :is(.sep, hr.sep) { height: 0; border: 0; border-top: 1px solid var(--gl-line); background: none; margin: 4px 8px; }
 :root[data-desk] .menu .msub + .sep:has(+ .msub), :root[data-desk] .menu .msub + hr.sep:has(+ .msub) { display: none; } /* grouped rows (C-094) sit together */
 :root[data-desk] .dls-row + .dls-row { border-top-color: var(--gl-line); }
+:root[data-desk] .sut-pop hr { background: var(--gl-line); }
+:root[data-desk] .sut-row:is(.first, :not(.over):hover) { background: var(--gl-hover); }
 @media (prefers-reduced-transparency: reduce) {
   :root[data-desk] { --gl-fill: var(--surface-float); --gl-fill-thick: var(--surface-float); --gl-blur: none; }
   :root[data-desk] .wp-shell:not(.overlay) .main > .topbar { background: var(--surface-base); }
   :root[data-desk] .icon-btn:not(.bare, .sm, .on, .topbar *, .menu *, .pick-pop *, .pjn-ghead *, .wsb-custom *, .vctl *, .wp-side *, .note *), :root[data-desk][data-theme="dark"] .icon-btn:not(.bare, .sm, .on, .topbar *, .menu *, .pick-pop *, .pjn-ghead *, .wsb-custom *, .vctl *, .wp-side *, .note *) { background: var(--surface-block); box-shadow: none; }
-  :root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn), :root[data-desk][data-theme="dark"] .topbar :is(.icon-btn, .dls-btn, .bell-btn) { background: var(--surface-block); box-shadow: none; }
+  :root[data-desk] .topbar :is(.icon-btn, .dls-btn, .bell-btn, .sut-pill), :root[data-desk][data-theme="dark"] .topbar :is(.icon-btn, .dls-btn, .bell-btn, .sut-pill) { background: var(--surface-block); box-shadow: none; }
 }
 /* C-094: what a group is set to, beside its name */
 .msub-now { margin-left: auto; padding-left: 16px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 12px; }

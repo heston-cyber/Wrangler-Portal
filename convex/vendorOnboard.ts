@@ -1,7 +1,7 @@
 // Phase 7 step 4 (D108, D111, D94, D100, D101; Heston, Nov 18: "Approved", then "Onward"): a new vendor's onboarding,
 // frames 749:540 (1 Welcome and sign-in), 749:676 (2 Profile), 749:898 (3 W-9), 749:1039 (4 Payment method), 749:1187
-// (5 the tour) and 749:1319 (a vendor already on WranglerPortal). Every step can be finished later; the Getting started
-// card on their Home shows what's left.
+// (5 the tour) and 749:1319 (a vendor already on WranglerPortal). Every step can be finished later; the setup
+// tracker shows what's left (setupTrack.ts; before Dec 23, a Getting started card on their Home).
 //
 // Three kinds, per business (each business keeps its own vendor record, so each has its own onboarding):
 // - "full": their first business (where they made their login): Profile, W-9, Payment method, tour.
@@ -58,7 +58,7 @@ export const state = query({
   },
 });
 
-/** First-time setup (Dec 22): a new vendor who hasn't begun with the business they're in, the same rule Home opens
+/** First-time setup (Dec 22): a new vendor who hasn't begun with the business they're in, the same rule Home opened
  *  /welcome by (VendorOnboard.tsx). */
 export async function vendorNotStarted(ctx: QueryCtx) {
   const { vendor: x, kind } = await me(ctx, undefined);
@@ -84,7 +84,7 @@ export const step = mutation({
   },
 });
 
-/** The tour finished, or skipped (it can be taken again any time from the Home card). */
+/** The tour finished, or skipped (it can be taken again from the setup tracker). */
 export const tour = mutation({
   args: { businessId: v.id("businesses"), skipped: v.boolean() },
   handler: async (ctx, { businessId, skipped }) => {

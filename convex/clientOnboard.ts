@@ -1,7 +1,7 @@
 // Phase 7 step 3 (D107, D111, D112, D114; Heston, Nov 18: "Approved"): a new client's onboarding, frames 747:10–748:384
 // and email 39 (753:2144). After the sign-in: About you, Your company (billing and their brand kit), Preferences (which
 // emails, and asking to add people from their company), and a short tour of their portal. Every step can be finished
-// later; the Getting started card on their Home shows what's left. Clients who were here before Phase 7 (their invite has
+// later; the setup tracker shows what's left (setupTrack.ts; before Dec 23, a card on their Home). Clients who were here before Phase 7 (their invite has
 // no end date) see only the tour (D114). People a client asks to add wait for the owner (D112): nothing reaches them until
 // the owner approves, which adds them to the company and sends their invite.
 import { refuseOverEmails } from "./lib/newLimits";

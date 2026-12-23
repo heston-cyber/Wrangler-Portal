@@ -30,7 +30,7 @@ import { ResetNotice } from "../security/TwoStep";
 import { VendorTasksCard } from "../work/portalTasks";
 import { DeleteAccountPage } from "../account/DeleteAccount";
 import { InvoiceEditor, VendorInvoice, VendorInvoices, VendorReview, VendorSettings, HomeInvoices } from "./VendorWork";
-import VendorOnboard, { VendorGettingStarted } from "../onboard/VendorOnboard";
+import VendorOnboard, { VendorTour } from "../onboard/VendorOnboard";
 import { OnboardFrame } from "../onboard/ClientOnboard";
 
 const dollars = (c: number) => (c % 100 === 0 ? `$${(c / 100).toLocaleString("en-US")}` : money(c));
@@ -145,7 +145,7 @@ function VendorHome() {
           actions={h.upcoming.length ? <><ButtonLink to="/vendor/invoices/new">Log hours</ButtonLink><ButtonLink variant="primary" to="/vendor/invoices/new">Send an invoice</ButtonLink></> : undefined} />
         <div className="wp-homecols">
           <div className="col">
-            <VendorGettingStarted />
+            <VendorTour />
             <VendorTasksCard businessId={biz ?? null} from={h.business} />
             {h.offered.map((x) => (
               <Card key={x._id} label="New booking" head={<SectionHead label="New booking" count={h.offered.length > 1 ? undefined : 1} />}>

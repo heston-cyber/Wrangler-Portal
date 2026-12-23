@@ -7,14 +7,15 @@
 //   F4 open at login: already on is skipped and shown; a Mac that refuses says so; a call that never answers is left out
 //   F5 a client's new Inbox items alert on the Mac, once each, opening the item in the Inbox and never its own link
 //   F6 pages the steps never cover
+//   F7 (Dec 23) the setup tracker hears what the Mac really has: alerts on, open at login on, also when it already was
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const q = vi.hoisted(() => ({ data: {} as Record<string, unknown>, asked: [] as string[] }));
-vi.mock("convex/react", () => ({ useQuery: (f: never, a: unknown) => { const n = getFunctionName(f); if (a === "skip") return undefined; q.asked.push(n); return q.data[n]; }, useMutation: () => async () => null }));
+const q = vi.hoisted(() => ({ data: {} as Record<string, unknown>, asked: [] as string[], sent: [] as unknown[] }));
+vi.mock("convex/react", () => ({ useQuery: (f: never, a: unknown) => { const n = getFunctionName(f); if (a === "skip") return undefined; q.asked.push(n); return q.data[n]; }, useMutation: (f: never) => async (a: unknown) => { q.sent.push([getFunctionName(f), a]); return null; } }));
 
 import { dueSteps, keepsPage, setUpAgain, stepsFor, useDeviceSetup, type SetupMe } from "../src/lib/deviceSetup";
 import DeviceSetup, { ANSWER_MS, LOGIN_CHECK_MS, SetUpAgainRow } from "../src/shell/DeviceSetup";
@@ -32,7 +33,7 @@ function mac(over: Record<string, unknown> = {}) {
 const bridge = () => (window as unknown as { wranglerDesktop: never }).wranglerDesktop;
 
 let host: HTMLElement, root: Root;
-beforeEach(() => { localStorage.clear(); host = document.createElement("div"); document.body.append(host); root = createRoot(host); q.data = {}; q.asked = []; });
+beforeEach(() => { localStorage.clear(); host = document.createElement("div"); document.body.append(host); root = createRoot(host); q.data = {}; q.asked = []; q.sent = []; });
 afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; delete (window as unknown as { wranglerDesktop?: unknown }).wranglerDesktop; vi.useRealTimers(); });
 function Page({ me }: { me: SetupMe }) {
   const run = useDeviceSetup(me);
@@ -198,5 +199,24 @@ describe("F6 pages the steps never cover", () => {
     expect(keepsPage("/confirm/abc", "")).toBe(true);
     expect(keepsPage("/settings/calendar", "?gcode=1&gstate=2")).toBe(true);
     expect(keepsPage("/", "")).toBe(false);
+  });
+});
+
+describe("F7 the setup tracker's Mac steps", () => {
+  const ticks = () => q.sent.filter((x) => (x as [string])[0] === "setupTrack:macDone").map((x) => (x as [string, { step: string }])[1].step);
+  it("ticks each step once the Mac says it's on", async () => {
+    mac(); await open(person("owner")); await press("Continue");
+    expect(ticks()).toEqual(["alerts"]);
+    await press("Open at login");
+    expect(ticks()).toEqual(["alerts", "login"]);
+  });
+  it("a no, no answer and Not now tick nothing", async () => {
+    mac({ askAlerts: vi.fn(async () => "off"), setOpenAtLogin: vi.fn(async () => false) }); await open(person("owner"));
+    await press("Continue"); await press("Not now"); await press("Open at login"); await press("Not now");
+    expect(title()).toBe("This Mac is ready"); expect(ticks()).toEqual([]);
+  });
+  it("already opening at login counts", async () => {
+    mac({ openAtLogin: vi.fn(async () => true) }); await open(person("vendor"));
+    expect(ticks()).toEqual(["login"]);
   });
 });

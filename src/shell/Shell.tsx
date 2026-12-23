@@ -6,6 +6,8 @@ import { ItemMenuHost } from "../ui/hold";
 import { CreateMenu, useCreate } from "../modules/home/CreateMenu";
 import { BellButton } from "../modules/bell/BellButton";
 import { DownloadsButton } from "../ui/DownloadsButton";
+import { SetupTracker } from "../ui/SetupTracker";
+import { useWalkThrough } from "../lib/setupTrack";
 import { Children, Component, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deskMotion, nextSlide, pulse, slideDir } from "../lib/motion";
 import { useQuery } from "convex/react";
@@ -389,6 +391,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
   shared: SharedProject[]; unread: number; msgs?: number; recent: Recent[]; search: boolean; payments?: boolean; children: React.ReactNode;
   nav?: { main: Item[]; tabs: Item[] }; top?: React.ReactNode; // Phase 3c: the vendor side's own items and its "Working for" switcher
 }) {
+  useWalkThrough(side === "vendor"); // Dec 23: after sign-in, the first setup step that's left
   // The drawer on work surfaces: "open" from a click (stays until closed); "peek" from hovering the menu button with a
   // mouse (Heston, Oct 29): it slides out, and slides back once the pointer leaves it.
   const [drawer, setDrawerState] = useState<false | "peek" | "open">(false);
@@ -876,6 +879,7 @@ function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, on
         {bell && <BellButton phone />}
         {onSearch && <IconButton icon="search" label="Search" iconSize={20} onClick={onSearch} />}
         <a {...linkProps("/more")} aria-label="Account and more"><Avatar name={me.name || me.email} /></a>
+        <SetupTracker side={side} phone /> {/* last here, first of the buttons on screen (newlook.css orders this bar) */}
       </div>
       {crumbs && <NavTrail crumbs={crumbs} label={`${section!.label}: where you are`} />}
     </div>
@@ -1121,7 +1125,8 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
       <div className="crumbs">{crumbs}</div>
       {right && <div className="right">{right}</div>}
       {/* Phase 9 (D233): Search at the left; the bell and + New at the right */}
-      {!overlay && owner && <div className="topglobal r"><DownloadsButton /><CreateMenu label="New" />{bell && <BellButton />}</div>}
+      {!overlay && owner && <div className="topglobal r"><SetupTracker side={side} /><DownloadsButton /><CreateMenu label="New" />{bell && <BellButton />}</div>}
+      {(overlay || !owner) && inApp && <SetupTracker side={side} />}
       {(overlay || !owner) && <DownloadsButton />}
     </header>
   );
