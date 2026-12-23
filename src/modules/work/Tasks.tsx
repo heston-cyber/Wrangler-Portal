@@ -2,7 +2,8 @@
 // 1232:152593 / 153573 / 154378, All tasks as a Table 1233:154477 and a Board 1233:155239, and the phone screens 1237:*.
 // One page, three tabs (My tasks · All tasks · Templates) and four views (List · Board · Table · Calendar).
 // What a task holds (priority, date and deadline, reminders, labels, comments, files) is convex/work.ts and lib/tasks.ts.
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy } from "../../lib/lazy";
 import { createPortal } from "react-dom";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";

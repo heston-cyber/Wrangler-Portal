@@ -91,6 +91,7 @@ export function calendarsOf(c: Doc<"calendars">) {
 /** C-174: who may show a main-account calendar in a part of WP while the main calendar hides it: the owner, and for the one
  *  shoots go on everyone who may open the calendar. For the rest it stays hidden: showing it for everyone (setShown) is
  *  seen by everyone, this wouldn't be. */
+const HIDDEN = "That calendar is hidden on the main calendar. Show it there first.";
 const partMay = (me: Me, c: Doc<"calendars">, calendarId: string) => !me.team || calendarId === c.calendarId;
 /** Whether its events are kept here: the main calendar shows it, or a part of WP does (readForPart). */
 export const isRead = (x: { on: boolean; parts?: boolean }) => x.on || !!x.parts;
@@ -263,28 +264,37 @@ export const setShown = mutation({
     const list = calendarsOf(c);
     if (!list.some((x) => x.id === calendarId && !x.removed)) throw new ConvexError("That calendar isn't on your Google account any more.");
     const picked = calendarId === c.calendarId;
-    await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, ...(on && !x.on ? { shownAt: Date.now() } : {}), ...(!on && !picked && !x.parts ? { syncToken: undefined, syncedAt: undefined, page: undefined } : {}) } : x)) });
+    await ctx.db.patch(c._id, { list: list.map((x) => (x.id === calendarId ? { ...x, on, ...(on && !x.on ? { shownAt: Date.now() } : {}), ...(!on && !picked ? UNREAD : {}) } : x)) });
     if (on) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
-    // Hidden: its events aren't kept (the picked one is always kept: shoots and edit dates are on it; so is one a part of
-    // WP shows). Deleted in batches.
-    else if (!picked && !list.find((x) => x.id === calendarId)?.parts) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "hidden", calendarId, before: Date.now() });
+    // Hidden: its events aren't kept (the picked one is always kept: shoots and edit dates are on it). Deleted in batches.
+    // A part of WP that shows it asks for it again when it's next open (readForPart).
+    else if (!picked) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "hidden", calendarId, before: Date.now() });
     return null;
   },
 });
 
+/** What a calendar loses when nothing shows it any more: its place in Google's changes, and that a part of WP shows it. */
+const UNREAD = { parts: undefined, syncToken: undefined, syncedAt: undefined, page: undefined };
 /** C-174 (Dec 23): a part of WP (Tasks, Marketing, Shoots) shows this calendar. It's read from now on even while the main
- *  calendar hides it, so its events are there for `range`'s `also`. The main calendar's own choice doesn't change. */
+ *  calendar hides it, so its events are there for `range`'s `also`. The main calendar's own choice doesn't change.
+ *  `on: false`: this person's last part stopped showing it. If the main calendar hides it too, nothing of it is kept. */
 export const readForPart = mutation({
-  args: { calendarId: v.string() },
-  handler: async (ctx, { calendarId }) => {
+  args: { calendarId: v.string(), on: v.optional(v.boolean()) },
+  handler: async (ctx, { calendarId, on = true }) => {
     const me = await requireAll(ctx, ["shoots", "production"]);
-    if (calendarId.startsWith("acct:")) return await readExtraForPart(ctx, me, calendarId);
+    if (calendarId.startsWith("acct:")) return await readExtraForPart(ctx, me, calendarId, on);
     const c = await conn(ctx), x = c && listedOf(c).find((y) => y.id === calendarId);
     if (!c || !x) throw new ConvexError("That calendar isn't on your Google account any more.");
-    if (!partMay(me, c, calendarId)) { if (x.on) return null; throw new ConvexError("That calendar is hidden. The owner can show it on the main calendar."); }
-    if (x.parts) return null;
+    if (!on) {
+      if (!x.parts || calendarId === c.calendarId || !partMay(me, c, calendarId)) return null;
+      await ctx.db.patch(c._id, { list: calendarsOf(c).map((y) => (y.id === calendarId ? { ...y, ...(y.on ? { parts: undefined } : UNREAD) } : y)) });
+      if (!x.on) await ctx.scheduler.runAfter(0, internal.calendarSync.purge, { why: "hidden", calendarId, before: Date.now() });
+      return null;
+    }
+    if (!partMay(me, c, calendarId)) { if (x.on) return null; throw new ConvexError(HIDDEN); }
+    if (x.parts || calendarId === c.calendarId) return null; // the one shoots go on is always read
     await ctx.db.patch(c._id, { list: calendarsOf(c).map((y) => (y.id === calendarId ? { ...y, parts: true, ...(isRead(y) ? {} : { shownAt: Date.now() }) } : y)) });
-    if (!isRead(x) && calendarId !== c.calendarId) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
+    if (!isRead(x)) await ctx.scheduler.runAfter(0, internal.calendarSync.pull, {});
     return null;
   },
 });
@@ -352,8 +362,11 @@ async function writable(ctx: MutationCtx) {
 /** C-058: an event's own account must let the portal in (the main Google account, or the added account it's on,
  *  which this person must be able to see). */
 async function writableFor(ctx: MutationCtx, me: Me, r: Row) {
-  if (r.accountId) await rowAccount(ctx, me, r);
-  else await writable(ctx);
+  // Someone on the team can't change what's on a calendar hidden from them: it's kept while a part of WP shows it to the
+  // owner (C-174). To them the event isn't there. (An added account's events are only its own person's to change.)
+  if (r.accountId) { await rowAccount(ctx, me, r); return; }
+  const c = await writable(ctx);
+  if (!partMay(me, c, r.calendarId) && !listedOf(c).some((x) => x.id === r.calendarId && x.on)) throw new ConvexError("That event isn't here any more.");
 }
 async function queuePush(ctx: MutationCtx, r: Row) {
   if (r.accountId) await queueExtraPush(ctx, r._id);
@@ -427,11 +440,11 @@ const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o)
 const baseFor = (r: Row) => (r.pending ? r.base : shapeOf(r));
 
 export const create = mutation({
-  args: { ...eventArgs, calendarId: v.optional(v.string()) },
+  args: { ...eventArgs, calendarId: v.optional(v.string()), /** Made in a part of WP (C-174): a calendar the main calendar hides stays hidden there. */ part: v.optional(v.boolean()) },
   handler: async (ctx, a) => await createEvent(ctx, a),
 });
 /** Also for a meeting's "Add to calendar" (meetings.ts): the same event, by the same rules, for the same people. */
-export async function createEvent(ctx: MutationCtx, a: EventArgs & Extras & { calendarId?: string }): Promise<Id<"calendarEvents">> {
+export async function createEvent(ctx: MutationCtx, a: EventArgs & Extras & { calendarId?: string; part?: boolean }): Promise<Id<"calendarEvents">> {
     const me = await requireAll(ctx, ["shoots", "production"]);
     if (a.calendarId?.startsWith("acct:")) return await createExtra(ctx, me, a as typeof a & { calendarId: string });
     const c = await writable(ctx);
@@ -439,6 +452,7 @@ export async function createEvent(ctx: MutationCtx, a: EventArgs & Extras & { ca
     if (!calendarId) throw new ConvexError("Pick the calendar for new events in Settings › Calendar first.");
     const cal = listedOf(c).find((x) => x.id === calendarId);
     if (!cal || !cal.writable) throw new ConvexError("You can't add events to that calendar.");
+    if (a.part && !cal.on && !partMay(me, c, calendarId)) throw new ConvexError(HIDDEN);
     const e = await cleanEvent(ctx, a);
     const x = defined(await cleanExtras(ctx, a));
     if (x.conf === "zoom" && x.rrule) throw new ConvexError(NO_ZOOM_REPEAT);
@@ -449,7 +463,8 @@ export async function createEvent(ctx: MutationCtx, a: EventArgs & Extras & { ca
       guests: e.guests.map((email) => ({ email })), gUpdated: 0, pending: "create", pendingAt: now, sendUpdates: e.guests.length ? "all" : "none", guestsDirty: true,
       ...(e.shootId ? { shootId: e.shootId } : {}), ...(e.projectId ? { projectId: e.projectId } : {}), syncedAt: 0, createdAt: now,
     });
-    if (!cal.on) await ctx.db.patch(c._id, { list: calendarsOf(c).map((x) => (x.id === calendarId ? { ...x, on: true } : x)) }); // so it shows
+    // So it shows: on the main calendar, or only in the part of WP it was made in.
+    if (!cal.on && !(a.part && (cal.parts || calendarId === c.calendarId))) await ctx.db.patch(c._id, { list: calendarsOf(c).map((x) => (x.id === calendarId ? { ...x, ...(a.part ? { parts: true, shownAt: now } : { on: true }) } : x)) });
     await ctx.scheduler.runAfter(0, internal.calendarSync.push, { eventId: id });
     return id;
 }

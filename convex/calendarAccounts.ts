@@ -314,20 +314,26 @@ export const setCalendar = mutation({
     await ctx.db.patch(acct._id, { list: acct.list.map((x) => x.id !== k.raw ? x : {
       ...x, ...(a.on !== undefined ? { on: a.on } : {}), ...(a.on && !x.on ? { shownAt: Date.now() } : {}), ...(a.color !== undefined ? { color: a.color } : {}),
       ...(name !== undefined ? { ownName: name || undefined } : {}),
-      ...(a.on === false && !x.parts ? { syncToken: undefined, syncedAt: undefined } : {}),
+      ...(a.on === false ? { parts: undefined, syncToken: undefined, syncedAt: undefined } : {}), // a part of WP that shows it asks for it again (readExtraForPart)
     }) });
     if (a.on === true) await ctx.scheduler.runAfter(0, internal.calendarAccounts.pull, { accountId: acct._id });
-    if (a.on === false && !acct.list.find((x) => x.id === k.raw)?.parts) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: acct._id, calendarId: calKey(acct._id, k.raw), before: Date.now() });
+    if (a.on === false) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: acct._id, calendarId: calKey(acct._id, k.raw), before: Date.now() });
     return null;
   },
 });
 /** calendarSync.readForPart for an added account's calendar. Only for the person who added it: for the rest of the team, a
  *  calendar they hid stays hidden (calendarSync.range). */
-export async function readExtraForPart(ctx: MutationCtx, me: Me, calendarId: string): Promise<null> {
+export async function readExtraForPart(ctx: MutationCtx, me: Me, calendarId: string, on: boolean): Promise<null> {
   const k = splitKey(calendarId);
   if (!k) throw new ConvexError("That calendar isn't here any more.");
   const acct = await accountFor(ctx, me, k.accountId), x = acct.list.find((y) => y.id === k.raw && !y.removed);
   if (!x) throw new ConvexError("That calendar isn't here any more.");
+  if (!on) {
+    if (!x.parts || acct.addedBy !== me.userId) return null;
+    await ctx.db.patch(acct._id, { list: acct.list.map((y) => (y.id === k.raw ? { ...y, parts: undefined, ...(y.on ? {} : { syncToken: undefined, syncedAt: undefined }) } : y)) });
+    if (!x.on) await ctx.scheduler.runAfter(0, internal.calendarAccounts.purge, { accountId: acct._id, calendarId, before: Date.now() });
+    return null;
+  }
   if (acct.addedBy !== me.userId) { if (x.on) return null; throw new ConvexError("Only the person who connected this calendar can show it."); }
   if (x.parts) return null;
   await ctx.db.patch(acct._id, { list: acct.list.map((y) => (y.id === k.raw ? { ...y, parts: true, ...(y.on ? {} : { shownAt: Date.now() }) } : y)) });

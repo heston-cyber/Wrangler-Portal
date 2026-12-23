@@ -25,19 +25,20 @@ const owner = ownerItems(true);
 const tab = (to: string) => owner.main.find((x) => x.to === to)!;
 
 describe("TB1 what each tab holds", () => {
-  it("Manager, Calendar, Messages and the tools with pages have a panel; Shoots, Delivery and Clients don't", () => {
+  it("Manager, Calendar, Messages and the tools with pages have a panel; Shoots and Clients don't", () => {
     expect(holdEntries(tab("/work"), "/").map((e) => e.label)).toEqual(["To-do lists", "Tasks", "Notes", "Meetings", "Projects"]);
     expect(holdEntries(tab("/production/calendar"), "/").map((e) => [e.label, e.to])).toEqual([
       ["Month", "/production/calendar?view=month"], ["Week", "/production/calendar?view=week"], ["Agenda", "/production/calendar?view=agenda"], ["New event", "/production/calendar?new=1"]]);
     expect(holdEntries(tab("/messages"), "/sent").map((e) => [e.label, e.to, !!e.current])).toEqual([["Inbox", "/messages", false], ["Sent", "/sent", true]]);
     expect(holdEntries({ ...tab("/messages"), plain: true }, "/")).toEqual([]); // a team member who can't open Sent isn't offered it
     expect(holdEntries(tab("/sales"), "/").length).toBeGreaterThan(2);
-    expect(holdEntries(tab("/production/tools"), "/production/pictures").map((e) => [e.label, e.current])).toEqual([["Pictures", true], ["LUTs and recipes", false], ["Sun Planner", false]]); // Heston, Dec 23
-    for (const to of ["/production/shoots", "/delivery", "/clients/overview"]) expect(holdEntries(tab(to), "/"), to).toEqual([]);
+    expect(holdEntries(tab("/production/tools"), "/production/pictures").map((e) => [e.label, e.current])).toEqual([["Gallery", true], ["LUTs and recipes", false], ["Sun Planner", false]]); // Heston, Dec 23
+    expect(holdEntries(tab("/delivery"), "/delivery", "?area=oneoffs").map((e) => [e.label, e.current])).toEqual([["Clients", false], ["Projects", false], ["One-offs", true]]); // C-177
+    for (const to of ["/production/shoots", "/clients/overview"]) expect(holdEntries(tab(to), "/"), to).toEqual([]);
   });
   it("Dashboard is a plain tab; Create is its own tab, last, for the owner and team only", () => {
     const shell = readFileSync("src/shell/Shell.tsx", "utf8");
-    expect(shell).toContain('const entries = it.to === "/" ? [] : holdEntries(it, path);');
+    expect(shell).toContain('const entries = it.to === "/" ? [] : holdEntries(it, path, search);');
     expect(shell).toContain('<TabBar items={nav.tabs} create={side === "owner" && bell} />');
     expect(shell.indexOf('{createEntries.length > 0 && (')).toBeGreaterThan(shell.indexOf("{items.map((it) => {", shell.indexOf("function TabBar")));
   });

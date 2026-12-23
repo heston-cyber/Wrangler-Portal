@@ -34,7 +34,7 @@ import {
   addDays, addMonths, clock, colorVar, dayHead, dayNum, dayShort, holdAttrs, markOn, monthGrid, monthOf, monthTitle, moveNeedsAsk, nowLocal,
   onDay, sortItems, spanTitle, startOfWeek, toHHMM, toMin, weekTitle, weekday, type Item,
 } from "./calendarModel";
-import { calsOf, partData, readShown, shownKey, type Layers, type Part, type PartShown } from "./calendarParts";
+import { PARTS, calsOf, partData, readShown, shownIn, shownKey, type Layers, type Part, type PartShown } from "./calendarParts";
 import { DateInput, TimeInput } from "../../ui/pickers";
 
 export type Data = NonNullable<ReturnType<typeof useQuery<typeof api.calendarSync.range>>>;
@@ -192,7 +192,12 @@ function Calendar({ part, tasks: own, onTask, onAdd, first }: Partial<InPart>) {
   const d = useMemo(() => (src && on ? { ...partData(src, on), ...(own ? { tasks: own.filter((t) => t.status !== "done").flatMap((t) => [...(t.due ? [{ _id: t._id, title: t.title, priority: t.priority, date: t.due, deadline: false }] : []), ...(t.deadline && t.deadline !== t.due ? [{ _id: t._id, title: t.title, priority: t.priority, date: t.deadline, deadline: true }] : [])]) } : {}) } as Data : src), [src, onKey, own]); // eslint-disable-line react-hooks/exhaustive-deps
   const readForPart = useMutation(api.calendarSync.readForPart);
   /** A calendar shown or hidden in this part only. */
-  const flipCal = mine && on ? (id: string, show: boolean) => { setMine({ ...mine, cals: show ? [...on, id] : on.filter((x) => x !== id) }); if (show) void readForPart({ calendarId: id }).catch((e) => taskSay(errText(e))); } : undefined;
+  const flipCal = mine && on ? (id: string, show: boolean) => { setMine({ ...mine, cals: show ? [...on, id] : on.filter((x) => x !== id) }); if (show) void readForPart({ calendarId: id }).catch((e) => taskSay(errText(e)));
+    else if (!PARTS.some((p) => p !== part && shownIn(p).includes(id))) void readForPart({ calendarId: id, on: false }).catch(() => undefined); // no part shows it now
+  } : undefined;
+  // One that's on here while the main calendar hides it: asked for again, in case hiding it there has let it go.
+  const unread = main && on ? [...main.conn.calendars, ...main.extra.filter((a) => a.mine).flatMap((a) => a.calendars)].filter((c) => !c.on && on.includes(c.id) && c.id !== main.conn.picked).map((c) => c.id).join("|") : "";
+  useEffect(() => { for (const calendarId of unread ? unread.split("|") : []) void readForPart({ calendarId }).catch(() => undefined); }, [unread]); // eslint-disable-line react-hooks/exhaustive-deps
   const moveTasks = perms.projects && !(team && assignedOnly(role as TeamRole));
   const social = useQuery(api.posts.range, perms.marketing && layers.social ? { from, to } : "skip"); // MK3: Marketing's posts, for people who may see them
   const platforms = part === "marketing" ? mine?.platforms : undefined;
@@ -297,7 +302,7 @@ function Calendar({ part, tasks: own, onTask, onAdd, first }: Partial<InPart>) {
           : <Agenda from={span ? startOfWeek(anchor) : anchor} today={today} items={items} onOpen={openItem} />}
         {d && !part && <SyncCard d={d} />}
       </div>
-      {form && part && <Modal onClose={() => setForm(null)} label="Event" width={520}><EventForm key={form.n} data={d} edit={form.edit} init={form.init} first={goesOn} onMade={made} onClose={() => setForm(null)} onDuplicate={duplicate} /></Modal>}
+      {form && part && <Modal onClose={() => setForm(null)} label="Event" width={520}><EventForm key={form.n} data={d} edit={form.edit} init={form.init} first={goesOn} inPart={!!part} onMade={made} onClose={() => setForm(null)} onDuplicate={duplicate} /></Modal>}
       {open && <Popover item={open.item} d={d} narrow onClose={() => setOpen(null)} onEdit={() => { const it = open.item; setOpen(null); edit(it); }} />}
       {extras}
     </>
@@ -345,7 +350,7 @@ function Calendar({ part, tasks: own, onTask, onAdd, first }: Partial<InPart>) {
         </section>
         {side && <aside className="cdk-side" aria-label={side.kind === "event" ? "Event" : side.kind === "form" ? "Event form" : "Day"}>
           {side.kind === "event" && opened ? <Popover key={opened.key} item={opened} d={d} narrow={false} onClose={() => void goSide(null)} onEdit={() => edit(opened)} />
-            : side.kind === "form" ? <EventForm key={side.n} data={d} edit={side.edit} init={side.init} first={goesOn} onMade={made} onClose={doneSide} onDuplicate={duplicate} onDraft={side.edit ? undefined : setDraft} onTouched={() => { touched.current = true; }} />
+            : side.kind === "form" ? <EventForm key={side.n} data={d} edit={side.edit} init={side.init} first={goesOn} inPart={!!part} onMade={made} onClose={doneSide} onDuplicate={duplicate} onDraft={side.edit ? undefined : setDraft} onTouched={() => { touched.current = true; }} />
             : side.kind === "day" ? <>
               <div className="cdk-shead"><h2>{dayShort(side.day)}{side.day === today ? " · Today" : ""}</h2><IconButton icon="close" label="Close" bare iconSize={20} onClick={() => void goSide(null)} /></div>
               <div className="cdk-dayrows"><AgendaRows items={items.filter((x) => onDay(x, side.day))} onOpen={openItem} empty="Nothing on this day." /></div>
@@ -798,7 +803,7 @@ const repeatLabel = (r: string | null | undefined) => (!r ? REPEATS[0] : REPEATS
 
 /** New event, or an event's Edit. `page`: a phone's own page. Otherwise it's the panel beside the calendar: `onDraft` gets
  *  the days and times as they're filled in (shown on the calendar), `onTouched` says something was changed. */
-function EventForm({ first, onMade, data, edit, init, onClose, onDuplicate, page, onDraft, onTouched }: { data: Data | undefined; /** The calendar it starts on, over the usual one. */ first?: string | null; /** Made, on this calendar. */ onMade?: (calendarId: string) => void; edit?: Item; init?: Init; onClose: () => void; onDuplicate?: (init: Init) => void; page?: boolean; onDraft?: (d: Span & { title: string }) => void; onTouched?: () => void }) {
+function EventForm({ first, inPart, onMade, data, edit, init, onClose, onDuplicate, page, onDraft, onTouched }: { data: Data | undefined; /** The calendar it starts on, over the usual one. */ first?: string | null; /** In a part of WP: a calendar the main calendar hides stays hidden there. */ inPart?: boolean; /** Made, on this calendar. */ onMade?: (calendarId: string) => void; edit?: Item; init?: Init; onClose: () => void; onDuplicate?: (init: Init) => void; page?: boolean; onDraft?: (d: Span & { title: string }) => void; onTouched?: () => void }) {
   const create = useMutation(api.calendarSync.create);
   const update = useMutation(api.calendarSync.update);
   const links = useQuery(api.calendarSync.linkOptions, {});
@@ -862,7 +867,7 @@ function EventForm({ first, onMade, data, edit, init, onClose, onDuplicate, page
         const timeChanged = s.date !== edit.date || s.endDate !== edit.endDate || (s.start ?? null) !== edit.start || (s.end ?? null) !== edit.end;
         if (notify === undefined && ((timeChanged && emails.length) || added.length || removed.length)) { setAsk(s); setBusy(false); return; }
         await update({ eventId: edit.ref.eventId!, ...base, notify: !!notify });
-      } else { await create({ ...base, ...(calendarId ? { calendarId } : {}) }); onMade?.(calendarId); }
+      } else { await create({ ...base, ...(calendarId ? { calendarId } : {}), ...(inPart ? { part: true } : {}) }); onMade?.(calendarId); }
       onClose();
     } catch (e) { setErr(errText(e)); setBusy(false); }
   };

@@ -27,6 +27,9 @@ export function readShown(part: Part, raw: string | null): PartShown {
 }
 /** Kept in this browser, for this business. */
 export const shownKey = (part: Part) => placeKey(`wp.cal.${part}.shown`);
+export const PARTS: Part[] = ["tasks", "marketing", "shoots"];
+/** The calendars picked in a part, as this browser remembers them. */
+export const shownIn = (part: Part): string[] => { try { return readShown(part, localStorage.getItem(shownKey(part))).cals ?? []; } catch { return []; } };
 /** The calendars on in a part: what was picked there, or for Shoots the one shoots go on (Settings › Calendar). */
 export const calsOf = (part: Part, s: PartShown, shootsGoOn: string | null): string[] => s.cals ?? (part === "shoots" && shootsGoOn ? [shootsGoOn] : []);
 

@@ -260,7 +260,7 @@ describe("C-058 calendars manager", () => {
     expect([(await range(pat)).events.length, await part(pat, [MAIN])]).toEqual([0, ["Rental"]]);
     await w.t.run(async (ctx: any) => { const c = await ctx.db.query("calendars").first(); await ctx.db.patch(c._id, { calendarId: "other@x" }); });
     expect(await part(pat, [MAIN])).toEqual([]);
-    await expect(pat.mutation(api.calendarSync.readForPart, { calendarId: MAIN })).rejects.toThrow(/The owner can show it/);
+    await expect(pat.mutation(api.calendarSync.readForPart, { calendarId: MAIN })).rejects.toThrow(/hidden on the main calendar/);
     // Hiding or removing it for good clears what was kept.
     await w.heston.mutation(api.calendarAccounts.setRemoved, { calendarId: id, removed: true });
     await settle(w);
@@ -479,6 +479,48 @@ describe("C-058 calendars manager", () => {
     expect(textOf(one(doc, "href"))).toBe("/a&b");
     expect(textOf(one(doc, "calendar-data"))).toBe("BEGIN:X");
   });
+  test("C-174 (review) an event made in a part of WP doesn't show the hidden calendar to the team; what's hidden can't be changed or exported", async () => {
+    const w = await world();
+    const f = fake();
+    const pat = await withTeam(w);
+    await mainGoogle(w);
+    // A second calendar on the main account, hidden: the owner shows it in Tasks and makes an event there.
+    await w.t.run(async (ctx: any) => { const c = await ctx.db.query("calendars").first(); await ctx.db.patch(c._id, { list: [...c.list, { id: "personal@x", name: "Personal", color: 3, on: false, writable: true, primary: false }] }); });
+    const make = (who: any, x = {}) => who.mutation(api.calendarSync.create, { title: "Doctor", date: day(2), endDate: day(2), guests: [], calendarId: "personal@x", ...x });
+    const titles = async (who: any, also: string[] = []) => (await who.query(api.calendarSync.range, { from: day(-2), to: day(20), also })).events.map((e: any) => e.title);
+    const shown = async () => w.t.run(async (ctx: any) => { const x = (await ctx.db.query("calendars").first()).list.find((y: any) => y.id === "personal@x"); return [x.on, !!x.parts]; });
+    await expect(make(pat, { part: true })).rejects.toThrow(/hidden on the main calendar/);
+    const id = await make(w.heston, { part: true });
+    expect(await shown()).toEqual([false, true]);
+    expect([await titles(w.heston, ["personal@x"]), await titles(w.heston), await titles(pat), await titles(pat, ["personal@x"])]).toEqual([["Doctor"], [], [], []]);
+    // Its event is kept while the part shows it, and to a teammate it isn't there, even by its id.
+    await expect(pat.mutation(api.calendarSync.move, { eventId: id, date: day(3), endDate: day(3), notify: false })).rejects.toThrow(/isn't here/);
+    await expect(pat.mutation(api.calendarSync.remove, { eventId: id })).rejects.toThrow(/isn't here/);
+    await expect(pat.mutation(api.calendarSync.readForPart, { calendarId: "personal@x" })).rejects.toThrow(/hidden on the main calendar/);
+    await pat.mutation(api.calendarSync.readForPart, { calendarId: "personal@x", on: false }); // nor can they stop it for the owner
+    expect(await shown()).toEqual([false, true]);
+    await w.heston.mutation(api.calendarSync.move, { eventId: id, date: day(3), endDate: day(3), notify: false });
+    // Made on the main calendar, it shows there, as before.
+    await make(w.heston);
+    expect((await shown())[0]).toBe(true);
+
+    // Pat's own account, shown to the team, with its calendar hidden and on only in a part: Pat's alone, so not in the business's export.
+    f.appleSet("e1", icsOf("e1", "Therapy", day(2)));
+    await apple(w, pat);
+    const acct = (await list(pat)).accounts[0], cal = acct.calendars[0].id;
+    await pat.mutation(api.calendarAccounts.setShare, { accountId: acct.id, team: true });
+    const exported = async () => ((await w.t.query(anyApi.yourData.exportPage as any, { asBusiness: w.A, table: "calendarEvents", cursor: null }) as any).docs as any[]).map((e) => e.title).filter((x) => x === "Therapy");
+    expect(await exported()).toEqual(["Therapy"]);
+    await pat.mutation(api.calendarAccounts.setCalendar, { calendarId: cal, on: false }); await settle(w);
+    await pat.mutation(api.calendarSync.readForPart, { calendarId: cal }); await settle(w);
+    expect([(await titles(pat, [cal])).includes("Therapy"), await exported()]).toEqual([true, []]);
+    const kept = await w.t.run(async (ctx: any) => (await ctx.db.query("calendarEvents").collect()).find((e: any) => e.title === "Therapy")._id);
+    await expect(w.heston.mutation(api.calendarSync.move, { eventId: kept, date: day(3), endDate: day(3), notify: false })).rejects.toThrow(/Only the person who connected it/);
+    // Off in the last part too: nothing of it is kept.
+    await pat.mutation(api.calendarSync.readForPart, { calendarId: cal, on: false }); await settle(w);
+    expect(await titles(pat, [cal])).not.toContain("Therapy");
+  });
+
   test("MC-T9 (review) a private account stays out of the data export; a removed team member's accounts go; deleting an account takes them too", async () => {
     const w = await world();
     const f = fake();

@@ -2,7 +2,8 @@
 // 769:6647, 771:8608, 771:8851) and Production › Shoots (763:2708). Step 3 added call sheets: the fourth tile, the Call
 // sheets card, each shoot's sheet chip and button, "Needs a call sheet". Step 5: the Google Calendar card's Last synced
 // and Sync now, and Production › Calendar (Calendar.tsx).
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { lazy } from "../../lib/lazy";
 import { PIPELINE } from "../../shell/pipeline";
 import { CreateMenu, PRODUCTION_CREATE } from "../home/CreateMenu";
 import { canOpen, usePerms } from "../../lib/teamAccess";

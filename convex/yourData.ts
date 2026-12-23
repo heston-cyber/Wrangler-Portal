@@ -29,6 +29,7 @@ import { requirePlatformAdmin } from "./lib/access";
 import { audit } from "./lib/audit";
 import { freshStep } from "./lib/twoStep";
 import { endAtPlaid } from "./budgetBank";
+import { calKey } from "./calendarAccounts";
 import { BUSINESS_TABLES } from "./lib/tenancy";
 import { mailBrandOf } from "./lib/mail";
 import { SITE } from "./lib/email";
@@ -259,12 +260,14 @@ export const finalExportLink = mutation({
 
 /** One page of one table's records, as they go into the export. */
 /** C-058 review M1: a calendar account someone added for themselves (not shown to the team), and its events, stay out of
- *  the business's export: only that person sees them in the portal. */
-async function privateCalendar(ctx: QueryCtx, table: string, d: { _id: string; team?: boolean; accountId?: Id<"calendarAccounts"> }, team: Map<string, boolean>) {
+ *  the business's export: only that person sees them in the portal. So do the events of a calendar they hid, which are kept
+ *  only while a part of WP shows it to them (C-174). */
+async function privateCalendar(ctx: QueryCtx, table: string, d: { _id: string; team?: boolean; accountId?: Id<"calendarAccounts">; calendarId?: string }, team: Map<string, boolean>) {
   if (table === "calendarAccounts") return !d.team;
   if (table !== "calendarEvents" || !d.accountId) return false;
-  if (!team.has(d.accountId)) team.set(d.accountId, !!(await ctx.db.get(d.accountId))?.team);
-  return !team.get(d.accountId);
+  const key = d.calendarId ?? d.accountId;
+  if (!team.has(key)) { const a = await ctx.db.get(d.accountId); team.set(key, !!a?.team && a.list.some((x) => x.on && calKey(a._id, x.id) === d.calendarId)); }
+  return !team.get(key);
 }
 
 /** WP Notes (M1) and Meetings (M2): a private note or meeting is its author's alone, so neither it, its words, its files nor a task's pointer to it

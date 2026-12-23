@@ -226,14 +226,28 @@ describe("T5b.4 calendar sync", () => {
     g.inGoogle.add(PERSONAL, { id: "p2", summary: "Movie", ...toGoogle({ date: day(2), endDate: day(2) }) });
     await pull(w);
     expect(await part([PERSONAL])).toEqual(["Dinner", "Movie", "Team call"]);
-    // Shown and hidden again on the main calendar: the part still has it.
+    // Shown and hidden again on the main calendar: nothing of it is kept until the part, next open, asks for it again.
     await w.heston.mutation(api.calendarSync.setShown, { calendarId: PERSONAL, on: true });
     await settle(w);
     expect((await main()).events.sort()).toEqual(["Dinner", "Movie", "Team call"]);
     await w.heston.mutation(api.calendarSync.setShown, { calendarId: PERSONAL, on: false });
     await settle(w);
     expect(await main()).toEqual({ on: [PICKED], events: ["Team call"] });
+    expect(await part([PERSONAL])).toEqual(["Team call"]);
+    await w.heston.mutation(api.calendarSync.readForPart, { calendarId: PERSONAL });
+    await settle(w);
     expect(await part([PERSONAL])).toEqual(["Dinner", "Movie", "Team call"]);
+    // The last part stops showing it: nothing of it is kept either. While the main calendar shows it, it stays.
+    await w.heston.mutation(api.calendarSync.readForPart, { calendarId: PERSONAL, on: false });
+    await settle(w);
+    expect(await part([PERSONAL])).toEqual(["Team call"]);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: PERSONAL, on: true });
+    await w.heston.mutation(api.calendarSync.readForPart, { calendarId: PERSONAL });
+    await w.heston.mutation(api.calendarSync.readForPart, { calendarId: PERSONAL, on: false });
+    await settle(w);
+    expect((await main()).events.sort()).toEqual(["Dinner", "Movie", "Team call"]);
+    await w.heston.mutation(api.calendarSync.setShown, { calendarId: PERSONAL, on: false });
+    await settle(w);
     // The calendar shoots go on, hidden on the main calendar, still comes for a part.
     await w.heston.mutation(api.calendarSync.setShown, { calendarId: PICKED, on: false });
     await settle(w);
