@@ -12,6 +12,7 @@ import { useQuery } from "convex/react";
 import { createPortal } from "react-dom";
 import { useSignOutAsk } from "./SignOut";
 import { InviteCards, PlaceItems, PlaceSwitch, useMove } from "./Places";
+import { PlanNotice } from "../modules/plan/ReadOnly";
 import { EmailLimitNote } from "./Limits";
 import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, type ToolKey, type Tools } from "../../convex/lib/tools";
 import { api } from "../../convex/_generated/api";
@@ -513,7 +514,7 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
         )}
         {((overlay && drawer) || phoneMenu) && <div className="wp-scrim" onClick={() => { setDrawer(false); setPhoneMenu(false); }} />}
         <PhoneTop me={me} side={side} items={[...nav.main, ...nav.tabs]} sections={nav.main} logo={logo} bizName={bizName} onSearch={onSearch} bell={bell} onMenu={() => setPhoneMenu(true)} />
-        <div className="main" ref={mainEl}>{path === "/" && <InviteCards />}{side === "owner" && !overlay && <EmailLimitNote />}{children}</div>
+        <div className="main" ref={mainEl}>{path === "/" && <InviteCards />}{side === "owner" && !overlay && <><PlanNotice /><EmailLimitNote /></>}{children}</div>
         <TabBar items={nav.tabs} create={side === "owner" && bell} />
       </div>
       {search && <SearchPalette onClose={() => setSearch(false)} />}

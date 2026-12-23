@@ -18,6 +18,7 @@ import "./portal.css";
 import "./states.css";
 import "./type.css";
 import "./newlook.css"; // Phase 9: the new look, loaded last
+import "./plan.css"; // MT5 step 4: Settings › Plan and the read-only notices
 import "./deviceSetup.css"; // first-time setup in the Mac app: its own few rules, after the new look
 import { applyTheme } from "./lib/theme";
 import { installChunkReload } from "./lib/chunkReload";

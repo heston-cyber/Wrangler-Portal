@@ -1,5 +1,5 @@
 // MT5 step 2 (Heston, Dec 23): the plan a business is on, set by the platform admin. No frame of its own: the kit's
-// dialog, like Pause. Nothing is charged and nobody is emailed; a business that isn't on a plan has no limits.
+// dialog, like Pause. Saving it charges nobody and emails nobody (an Agency price waits for its owner to start paying); a business that isn't on a plan has no limits.
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -7,16 +7,21 @@ import { api } from "../../../convex/_generated/api";
 import { Button, Field, Segmented, TextField } from "../../ui/wp";
 import { Modal } from "../../ui/kit";
 import { errLine } from "../../ui/hold";
+import { dayOf, money } from "../plan/words";
 
 export type PlanInfo = FunctionReturnType<typeof api.platform.plans>[string];
 type Pick = "none" | "freelancer" | "multi" | "agency";
 const seats = (n: number) => `${n} ${n === 1 ? "seat" : "seats"}`;
 const price = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0 })} a month`;
 
+/** MT5 step 4: where it is with paying. "Pays $99 a month", "On its free trial until January 6"… */
+const paysLine = (p: NonNullable<PlanInfo["pays"]>) => (p.stage === "paid" && p.cents !== null ? `Pays ${money(p.cents)} a ${p.every}` : p.stage === "trial" ? `${p.offer ? "Hasn't started paying: read-only" : "Free trial"} ${p.offer ? "from" : "until"} ${dayOf(p.until!)}`
+  : p.stage === "grace" ? `Its card didn't go through: read-only from ${dayOf(p.until!)}` : p.stage === "readonly" ? `Read-only (${p.why === "card" ? "card" : p.why === "trial" ? "trial over" : "plan ended"}): paused from ${dayOf(p.until!)}` : "Paused for not paying")
+  + (p.stage !== "trial" && p.offer ? `, ${money(p.offer)} a month waits for its owner's yes` : "") + (p.twice ? ". Two plans at Stripe: end one there" : "");
 /** "Multi-user plan · 2 of 3 seats used (1 still invited)" */
-export const planLine = ({ plan, used, waiting }: PlanInfo) => {
+export const planLine = ({ plan, used, waiting, pays }: PlanInfo) => {
   const inv = waiting ? ` (${waiting} still invited)` : "";
-  return plan ? `${plan.name} plan · ${used} of ${seats(plan.seats)} used${inv}` : `No plan, no limits · ${used} ${used === 1 ? "person" : "people"}${inv}`;
+  return `${pays ? `${paysLine(pays)} · ` : ""}` + (plan ? `${plan.name} plan · ${used} of ${seats(plan.seats)} used${inv}` : `No plan, no limits · ${used} ${used === 1 ? "person" : "people"}${inv}`);
 };
 const SAYS: Record<Exclude<Pick, "agency">, string> = {
   none: "No limits, as before.",
@@ -45,7 +50,7 @@ export function PlanDialog({ business, info, onClose, show }: { business: { _id:
     <Modal onClose={onClose} label={`Plan for ${business.name}`} width={560}>
       <form className="crm-dialog" onSubmit={(e) => { e.preventDefault(); void go(); }}>
         <div className="dhead"><div><h2 className="headline">{`Plan for ${business.name}.`}</h2>
-          <p className="caption">The owner, each team member and each open team invite take a seat. Clients and vendors don't. Nobody is charged or told, and the device numbers aren't counted yet.</p></div></div>
+          <p className="caption">The owner, each team member and each open team invite take a seat. Clients and vendors don't. Nobody is emailed. With a price on an Agency plan, its owner is asked to start paying in Settings; nothing is charged until they do. The device numbers aren't counted yet.</p></div></div>
         <Field label="Plan" className="pa-seg">{() => <Segmented label="Plan" value={kind} onChange={(k) => { setKind(k); setErr(null); }} items={[{ key: "none", label: "No plan" }, { key: "freelancer", label: "Freelancer" }, { key: "multi", label: "Multi-user" }, { key: "agency", label: "Agency" }]} />}</Field>
         {kind !== "agency" ? <p className="wp-small">{SAYS[kind]}</p> : <>
           <div className="pa-plan">{box("seats", "Seats")}{box("dollars", "Price a month", agreed?.cents != null ? `Now ${price(agreed.cents)}` : "Optional, in dollars")}</div>

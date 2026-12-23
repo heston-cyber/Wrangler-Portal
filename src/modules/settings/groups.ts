@@ -4,7 +4,7 @@
 import type { IconName } from "../../ui/Icon";
 import { REGISTER_ON } from "../../../convex/lib/register";
 
-export type SectionKey = "business" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "appearance" | "account" | "notifications" | "register" | "dropbox" | "integrations" | "connectors" | "social" | "sheet" | "clients" | "shares" | "help" | "calls" | "data" | "downloads";
+export type SectionKey = "business" | "plan" | "team" | "security" | "activity" | "payments" | "rates" | "brand" | "calendar" | "sitewatch" | "brief" | "tools" | "appearance" | "account" | "notifications" | "register" | "dropbox" | "integrations" | "connectors" | "social" | "sheet" | "clients" | "shares" | "help" | "calls" | "data" | "downloads";
 export type GroupKey = "you" | "connections" | "business" | "how" | "records";
 export type Section = { key: SectionKey; label: string; icon: IconName; group: GroupKey; /** reached from this page instead of the menu */ under?: SectionKey };
 
@@ -33,6 +33,7 @@ export const SECTIONS: Section[] = [
   { key: "connectors", label: "Claude connectors", icon: "globe", group: "connections" },
 
   { key: "business", label: "Business", icon: "building", group: "business" },
+  { key: "plan", label: "Plan", icon: "invoice", group: "business" }, // MT5 step 4 (Dec 23): what it pays for WP; the owner's, once plans are open
   { key: "brand", label: "Brand kit", icon: "palette", group: "business" }, // Phase 3b (708:1235)
   { key: "team", label: "Team", icon: "users", group: "business" }, // Phase 5e, the owner's only
   { key: "clients", label: "Clients", icon: "users", group: "business" },
@@ -55,7 +56,7 @@ const TEAM_OWN: SectionKey[] = ["account", "security", "notifications", "downloa
 const TEAM_SETTINGS: SectionKey[] = ["business", "brand", "calls"];
 
 /** The menu: each group with the pages this person can open. A group with none isn't shown. */
-export function menuFor(who: { team: boolean; settings: boolean; admin: boolean; downloads?: boolean }) {
-  const can = (s: Section) => !s.under && (s.key !== "sitewatch" || who.admin) && (s.key !== "downloads" || !!who.downloads) && (!who.team || TEAM_OWN.includes(s.key) || (who.settings && TEAM_SETTINGS.includes(s.key)));
+export function menuFor(who: { team: boolean; settings: boolean; admin: boolean; downloads?: boolean; plan?: boolean }) {
+  const can = (s: Section) => !s.under && (s.key !== "sitewatch" || who.admin) && (s.key !== "downloads" || !!who.downloads) && (s.key !== "plan" || !!who.plan) && (!who.team || TEAM_OWN.includes(s.key) || (who.settings && TEAM_SETTINGS.includes(s.key)));
   return GROUPS.map((g) => ({ ...g, items: SECTIONS.filter((s) => s.group === g.key && can(s)) })).filter((g) => g.items.length);
 }
