@@ -280,6 +280,7 @@ const PAGES: Record<string, { pages: Page[]; args: (ids: Ids, share: Share | nul
   "pictureLinks.targets": { pages: ["owner"], args: () => ({}) },
   "pictureLinks.of": { pages: ["owner"], args: () => "skip" },
   "pictureLinks.on": { pages: ["owner"], args: () => "skip" },
+  "looks.list": { pages: ["owner"], args: () => ({}) }, // C-166: LUTs and recipes
   "workNotes.choices": { pages: ["owner"], args: () => "skip" },
   // Marketing (D242): each page asks its list on load; one record, a search and the pickers need something open.
   "mktFiles.homes": { pages: ["owner"], args: () => "skip" },

@@ -112,7 +112,7 @@ export const STAGE_TO: Record<string, string> = { "Creative planning": "/creativ
 // D176 (Nov 15): every submenu item gets an icon, one per kind of thing (the same kind has the same icon wherever it appears).
 export const SUB_ICON: Record<string, IconName> = {
   "/production": "overview", "/payments": "overview", "/projects": "folder", "/vendors/bookings": "booking", "/vendors/briefings": "briefing",
-  "/production/call-sheets": "call-sheet", "/production/shot-lists": "shot-list", "/production/shoots": "clapper", "/production/pictures": "image", "/production/calendar": "calendar", "/production/gear": "case",
+  "/production/call-sheets": "call-sheet", "/production/shot-lists": "shot-list", "/production/shoots": "clapper", "/production/pictures": "image", "/production/looks": "palette", "/production/calendar": "calendar", "/production/gear": "case",
   "/review/overview": "review", "/activity": "activity", "/production/delivery": "package",
   "/clients/pipeline": "funnel", "/clients": "building", "/clients/follow-ups": "flag", "/clients/testimonials": "star",
   "/vendors": "users", "/vendors/payments": "wallet", "/proposals/new": "plus", "/sign/new": "plus", "/proposals": "register", "/sign/docs": "register",
@@ -196,11 +196,12 @@ const PRE_PRO: Sub[] = [
   { to: "/production/gear", label: "Gear", match: (p) => starts(p, "/production/gear") },
 ];
 const inPrePro = (p: string) => starts(p, "/pre-pro", "/production/pre-pro", "/production/shot-lists", "/production/call-sheets", "/production/gear", "/vendors") && !starts(p, "/vendors/payments", "/vendors/overview");
-const inShoots = (p: string) => p === "/production" || p === "/production/" || starts(p, "/production/shoots", "/production/pictures", "/production/prin-pro"); // the old Production overview sits here
+const inShoots = (p: string) => p === "/production" || p === "/production/" || starts(p, "/production/shoots", "/production/pictures", "/production/looks", "/production/prin-pro"); // the old Production overview sits here
 // C-153, C-165 (Heston, Dec 23): "a menu for the saved image gallery from the phone". The production tools themselves are the phone's only.
 const SHOOTS: Sub[] = [
-  { to: "/production/shoots", label: "All shoots", match: (p) => inShoots(p) && !starts(p, "/production/pictures") },
+  { to: "/production/shoots", label: "All shoots", match: (p) => inShoots(p) && !starts(p, "/production/pictures", "/production/looks") },
   { to: "/production/pictures", label: "Pictures", match: (p) => starts(p, "/production/pictures") },
+  { to: "/production/looks", label: "LUTs and recipes", match: (p) => starts(p, "/production/looks") }, // C-166 (Dec 23): "Keep on the Mac: editor and importer for luts and recipes"
 ];
 const NEW_REVIEW: Sub[] = [
   { to: "/review/overview", label: "Overview", match: (p) => starts(p, "/review", "/v") && !starts(p, "/review/library") },

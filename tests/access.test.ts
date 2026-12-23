@@ -729,6 +729,9 @@ for (const f of ["newest", "start", "emailMe"]) {
   for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][`macDownload.${f}`] = MAC;
 }
 
+// C-166 (Dec 23): the look recipes and LUTs are the owner's and the Producer's (the Shoots switch), never an Editor's.
+for (const f of ["list", "saveRecipe", "starRecipe", "removeRecipe", "uploadUrl", "saveLut", "changeLut", "removeLut"]) TEAM.producer[`looks.${f}`] = "Shoots: the team's look recipes and LUTs; deleting only their own (lookLibrary.test.ts L5)";
+
 // MT4 (Dec 22): signup.startMine (another business of their own) is refused here: the matrix's logins never confirmed their
 // email, and sign-up is closed. Someone who did, while it's open, is tested in signup.test.ts.
 

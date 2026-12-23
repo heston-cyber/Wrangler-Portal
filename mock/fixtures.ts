@@ -1,3 +1,4 @@
+import { looksMutation, looksQuery } from "./looksFixtures";
 import { picturesQuery } from "./picturesFixtures";
 // Sample data for the screenshot harness and the demo artifact. Mutations change it so the pages react like the real thing.
 // Every client, project and note here is made up.
@@ -273,6 +274,7 @@ export const store = {
   query(name: string, args: any): any {
     if (name.startsWith("builder:")) return builderQuery(name, args);
     if (name.startsWith("workNotes:")) return notesQuery(name, args);
+    if (name.startsWith("looks:")) return looksQuery(name);
     if (name.startsWith("pictures:") || name.startsWith("pictureLinks:")) return picturesQuery(name, args);
     if (name.startsWith("posts:")) return postsQuery(name, args);
     if (name.startsWith("meetings:")) return meetingsQuery(name, args);
@@ -394,6 +396,7 @@ export const store = {
   },
   async mutation(name: string, args: any): Promise<any> {
     if (name.startsWith("builder:")) { const out = builderMutation(name, args); bump(); return out; }
+    if (name.startsWith("looks:")) { const out = looksMutation(name, args); bump(); return out; }
     if (name.startsWith("workNotes:")) { const out = notesMutation(name, args); bump(); return out; }
     if (name.startsWith("meetings:")) { const out = meetingsMutation(name, args); bump(); return out; }
     if (name.startsWith("posts:") || name.startsWith("publish:")) { const out = postsMutation(name, args); bump(); return out; }
