@@ -64,7 +64,7 @@ export default function RecipeEditor({ id, lut }: { id: string; /** "Use in a re
   if (id !== "new" && !row) return <><Bar name="" /><div className="wp-page prod"><EmptyState icon="palette" title="This recipe isn't here any more." body="It was deleted, or it belongs to another business." actions={<Button onClick={() => navigate("/production/looks")}>All recipes</Button>} /></div></>;
   return <Editor all={all} row={row} lut={lut ?? null} />;
 }
-const Bar = ({ name }: { name: string }) => <TopBar><a {...linkProps("/production/tools")}>Production tools</a><Sep /><a {...linkProps("/production/looks")}>LUTs and recipes</a>{name && <><Sep /><span className="here">{name}</span></>}</TopBar>;
+const Bar = ({ name }: { name: string }) => <TopBar><a {...linkProps("/production/tools")}>Scout tools</a><Sep /><a {...linkProps("/production/looks")}>LUTs and recipes</a>{name && <><Sep /><span className="here">{name}</span></>}</TopBar>;
 
 function Editor({ all, row, lut }: { all: Library; row: RecipeRow | null; lut: string | null }) {
   const [toast, show] = useToast(), [ask, asking] = useConfirm();

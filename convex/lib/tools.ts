@@ -11,12 +11,12 @@
 // and Sales and money is Sales and Finances. Menus saved before keep their order and what was hidden.
 // Dec 8 (D248, Heston Dec 6): Tasks is Manager and holds To-do lists, Tasks and Projects, so Projects leaves the menu's
 // own list (thirteen tools). A saved menu's "projects" folds into Manager; Projects having been off a menu hides nothing now.
-// Dec 23 (Heston): Production tools is a tool of its own, below Shoots (fourteen again). Menus saved before get it there.
+// Dec 23 (Heston): Scout tools (first called Production tools, so its key is prodtools) is a tool of its own, below Shoots (fourteen again). Menus saved before get it there.
 export const TOOLS = ["dashboard", "messages", "work", "calendar", "creative", "prepro", "shoots", "prodtools", "review", "delivery", "clients", "sales", "finances", "marketing"] as const;
 export type ToolKey = (typeof TOOLS)[number];
 export const TOOL_LABEL: Record<ToolKey, string> = {
   dashboard: "Dashboard", messages: "Messages", work: "Manager", calendar: "Calendar",
-  creative: "Creative planning", prepro: "Pre pro", shoots: "Shoots", prodtools: "Production tools", review: "Review", delivery: "Delivery",
+  creative: "Creative planning", prepro: "Pre pro", shoots: "Shoots", prodtools: "Scout tools", review: "Review", delivery: "Delivery",
   clients: "Clients", sales: "Sales", finances: "Finances", marketing: "Marketing",
 };
 export const TOOL_GROUPS = [

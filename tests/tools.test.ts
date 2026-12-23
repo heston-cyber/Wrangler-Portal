@@ -24,7 +24,7 @@ describe("tools", () => {
     await expect(w.maya.mutation(api.users.setTools, { tools: {} })).rejects.toThrow(/Not allowed/);
     expect((await w.maya.query(api.users.me, {})).tools).toBeUndefined();
   });
-  test("menus saved before Dec 5 fold into the tools of the new menu (D248: Projects is inside Manager; Dec 23: Production tools)", () => {
+  test("menus saved before Dec 5 fold into the tools of the new menu (D248: Projects is inside Manager; Dec 23: Scout tools)", () => {
     // People → Clients, Docs and Payments → Sales and Finances, Sent → Messages, Production → Pre pro (its stages join beside it).
     const old = toolsOf({ order: ["sent", "dashboard", "people", "messages", "production", "docs", "payments"], hidden: ["payments", "sent"] });
     expect(old.order).toEqual(["messages", "work", "calendar", "dashboard", "creative", "prepro", "shoots", "prodtools", "review", "delivery", "clients", "sales", "finances", "marketing"]);

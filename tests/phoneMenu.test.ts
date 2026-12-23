@@ -7,8 +7,9 @@ import { ownerItems, trailOf } from "../src/shell/Shell";
 const shell = readFileSync("src/shell/Shell.tsx", "utf8");
 const css = readFileSync("src/portal.css", "utf8");
 const owner = ownerItems(true);
+const split = (to: string) => { const [p, q = ""] = to.split("?"); return [p, q && `?${q}`] as const; };
 const sectionOf = (path: string) => [...owner.main, ...owner.tabs].find((it) => (it.tab ?? it.match)(path))!;
-const trail = (path: string) => trailOf(sectionOf(path), owner.main, path, "owner");
+const trail = (to: string) => { const [path, q] = split(to); return trailOf(sectionOf(path), owner.main, path, "owner", q); };
 
 describe("5g phone menu", () => {
   it("5g.1 no phone page draws a chip row any more", () => {
@@ -24,7 +25,9 @@ describe("5g phone menu", () => {
     expect(t.map((c) => c.label)).toEqual(["Pre pro", "Briefings"]);
     expect(trail("/creative/canvas").map((c) => c.label)).toEqual(["Creative planning", "Canvas"]);
     expect(trail("/review/library").map((c) => c.label)).toEqual(["Review", "All cuts"]);
-    expect(trail("/delivery").map((c) => c.label)).toEqual(["Delivery"]);
+    expect(trail("/delivery").map((c) => c.label)).toEqual(["Delivery", "Clients"]); // C-177: Clients, Projects, One-offs
+    expect(trail("/delivery?area=projects").map((c) => c.label)).toEqual(["Delivery", "Projects"]);
+    expect(trail("/delivery/p1").map((c) => c.label)).toEqual(["Delivery"]);
     expect(t[0].options.map((o) => o.label)).toEqual(owner.main.map((i) => i.label));
     expect(t[0].options.filter((o) => o.current).map((o) => o.label)).toEqual(["Pre pro"]);
     expect(trail("/payments/invoices").map((c) => c.label)).toEqual(["Finances", "Invoices"]);

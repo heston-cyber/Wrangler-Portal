@@ -17,6 +17,7 @@ export type Hooks = {
   /** After each drawing: the view, and where the letters and the sun's label go on the screen (null: not to be seen). */
   onDraw: (cam: Cam, labels: Record<"N" | "E" | "S" | "W" | "sun", [number, number] | null>) => void;
 };
+export type Labels = Parameters<Hooks["onDraw"]>[1];
 type Rgb = [number, number, number];
 const RAD = Math.PI / 180, mix = (a: number, b: number, k: number) => a + (b - a) * k, clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const HOUSES: Rgb[] = [[0.5, 0.33, 0.24], [0.42, 0.3, 0.24], [0.56, 0.39, 0.28], [0.36, 0.29, 0.26]], TOWN: Rgb[] = [[0.62, 0.58, 0.52], [0.52, 0.49, 0.46], [0.68, 0.62, 0.54], [0.56, 0.5, 0.44]], WALL: Rgb = [0.92, 0.88, 0.82];
@@ -60,7 +61,7 @@ export class SunMap {
   private sky = new T.HemisphereLight(0xffffff, 0xcfc4b2, 1.4); private lamp = new T.DirectionalLight(0xffffff, 2);
   private parts: { land: T.Group; ground: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>; apron: T.Mesh<T.CircleGeometry, T.MeshBasicMaterial>; real: T.Group; plain: T.Group; trees: T.Group; dome: T.InstancedMesh; bowl: T.InstancedMesh; twig: T.InstancedMesh; trunk: T.InstancedMesh } | null = null;
   private dial = new T.Group(); private rings: Record<"today" | "june" | "dec" | "ray" | "ball", T.Mesh>; private pin = new T.Group();
-  private photo: CanvasImageSource | null = null; private busy = false; private gone = false; private dressed = ""; private covered = ""; private doy = 1;
+  private photo: CanvasImageSource | null = null; private busy = false; private gone = false; private dressed = ""; private covered = ""; private doy = 1; private back: [string, string] = ["#fff", "#fff"];
   private flight: { to: Cam } | null = null; private stopHands: () => void; private still = matchMedia("(prefers-reduced-motion: reduce)"); private coarse = matchMedia("(pointer: coarse)").matches; private watch: ResizeObserver;
 
   constructor(private canvas: HTMLCanvasElement, private hooks: Hooks) {
@@ -118,6 +119,16 @@ export class SunMap {
     this.flight = me; requestAnimationFrame(go);
   }
   draw() { if (!this.busy && !this.gone) { this.busy = true; requestAnimationFrame(() => { this.busy = false; if (!this.gone) this.frame(); }); } }
+
+  /** The view as it is now, drawn once at another size with nothing of the page over it. `take` gets the canvas while its
+   *  picture is there (a browser clears it after the task), the sky's two colors, and where the compass letters go. */
+  picture(W: number, H: number, take: (canvas: HTMLCanvasElement, sky: [string, string], labels: Labels) => void): boolean {
+    if (this.gone || !this.parts) return false;
+    const was = this.gl.getPixelRatio();
+    this.gl.setPixelRatio(1);
+    try { const labels = this.frame([W, H]); if (!labels) return false; take(this.canvas, this.back, labels); return true; }
+    finally { this.gl.setPixelRatio(was); this.frame(); }
+  }
 
   // ---------- making the parts
   private clear() {
@@ -181,11 +192,11 @@ export class SunMap {
   }
 
   // ---------- drawing
-  private frame() {
-    const w = this.place, p = this.parts; if (!w || !p) return;
-    const { gl, scene, eye, lamp, sun, shown } = this, W = this.canvas.clientWidth, H = this.canvas.clientHeight; if (!W || !H) return;
+  private frame(as?: [number, number]): Labels | null {
+    const w = this.place, p = this.parts; if (!w || !p) return null;
+    const { gl, scene, eye, lamp, sun, shown } = this, [W, H] = as ?? [this.canvas.clientWidth, this.canvas.clientHeight]; if (!W || !H) return null;
     const size = gl.getSize(new T.Vector2()); if (size.x !== W || size.y !== H) gl.setSize(W, H, false);
-    const cam = (this.cam = keepIn(this.cam, w.half)), g = groundAt(w, cam.x, cam.y), t = cam.tilt * RAD, a = cam.az * RAD, free = this.hooks.free();
+    const cam = (this.cam = keepIn(this.cam, w.half)), g = groundAt(w, cam.x, cam.y), t = cam.tilt * RAD, a = cam.az * RAD, free = as ? { left: 0, bottom: 0, top: 0 } : this.hooks.free();
     eye.aspect = W / H; eye.near = Math.max(0.5, cam.dist / 60); eye.far = cam.dist + 7000; eye.setViewOffset(W, H, -free.left / 2, (free.bottom - free.top) / 2, W, H);
     eye.position.set(cam.x - Math.sin(a) * Math.sin(t) * cam.dist, g + Math.cos(t) * cam.dist, -(cam.y - Math.cos(a) * Math.sin(t) * cam.dist));
     eye.up.set(Math.sin(a), 0.0001 + Math.sin(t), -Math.cos(a)).normalize(); eye.lookAt(cam.x, g, -cam.y); eye.updateMatrixWorld();
@@ -204,7 +215,9 @@ export class SunMap {
     this.pin.visible = !!this.spot; if (this.spot) { this.pin.position.set(this.spot[0], this.spot[2], -this.spot[1]); this.pin.scale.setScalar(cam.dist * 0.011); }
     gl.render(scene, eye);
     const put = (x: number, y: number, z: number): [number, number] | null => { const s = new T.Vector3(x, y, z).multiplyScalar(r).add(this.dial.position).project(eye); return shown.path && s.z < 1 ? [((s.x + 1) / 2) * W, ((1 - s.y) / 2) * H] : null; };
-    this.hooks.onDraw(cam, { N: put(0, 0, -1.12), E: put(1.12, 0, 0), S: put(0, 0, 1.12), W: put(-1.12, 0, 0), sun: put(way.x, way.y + 0.2, way.z) });
+    const labels: Labels = { N: put(0, 0, -1.12), E: put(1.12, 0, 0), S: put(0, 0, 1.12), W: put(-1.12, 0, 0), sun: put(way.x, way.y + 0.2, way.z) };
+    if (!as) this.hooks.onDraw(cam, labels);
+    return labels;
   }
   /** The light of the hour: warm and low near the horizon, white at noon, blue after sunset. Returns the horizon's color. */
   private color(h: number, up: boolean): Rgb {
@@ -214,7 +227,7 @@ export class SunMap {
     const tint = p.ground.material.color; if (up) tint.setRGB(1, mix(1, 0.93, warm), mix(1, 0.8, warm)); else tint.setRGB(mix(0.5, 0.28, dark), mix(0.55, 0.33, dark), mix(0.74, 0.5, dark));
     p.apron.material.color.set(edgeColor(this.shown.look)).multiply(tint);
     const hi: Rgb = up ? [mix(0.55, 0.62, warm), mix(0.72, 0.66, warm), mix(0.88, 0.76, warm)] : [mix(0.2, 0.06, dark), mix(0.26, 0.09, dark), mix(0.46, 0.22, dark)], lo: Rgb = up ? [mix(0.9, 1, warm), mix(0.92, 0.8, warm), mix(0.92, 0.6, warm)] : [mix(0.75, 0.2, dark), mix(0.55, 0.25, dark), mix(0.55, 0.42, dark)];
-    this.canvas.style.background = `linear-gradient(${css(hi)},${css(lo)} 55%)`; return lo;
+    this.back = [css(hi), css(lo)]; this.canvas.style.background = `linear-gradient(${this.back[0]},${this.back[1]} 55%)`; return lo;
   }
 
   // ---------- fingers, mouse and keys

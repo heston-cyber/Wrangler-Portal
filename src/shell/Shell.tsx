@@ -2,6 +2,7 @@
 // clicking a layer item opens its main page, the chevron opens its layer. Phone: the layers become chips under the
 // top bar and a glass tab bar is fixed at the bottom. The back office and the client side share it; the client side
 // wears its business's look (lib/brand.ts). Work surfaces (the review page) hide the sidebar and open it as a drawer.
+import { MenuChats } from "./MenuChats";
 import { ItemMenuHost } from "../ui/hold";
 import { CreateMenu, useCreate } from "../modules/home/CreateMenu";
 import { BellButton } from "../modules/bell/BellButton";
@@ -46,8 +47,8 @@ export const useShell = () => useContext(Ctx);
 // D150 (Heston, Nov 4): a layer can be split into groups (Production's Pre-pro · Prin-pro · Post-pro · Delivery).
 // D151 (Nov 4, 21:40): Docs (Proposals · Contracts) and People (Clients · Vendors) are grouped the same way.
 // `only`: a group with no pages under it yet (Delivery): it names the group, and isn't listed itself.
-type Sub = { to: string; label: string; match: (p: string) => boolean; group?: string; only?: boolean; soon?: boolean };
-export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean; /** D248: the item has no page of its own (Manager opens Tasks), so its first page still gets a crumb. */ noPage?: boolean; /** Nothing to pick on holding its tab. */ plain?: boolean };
+type Sub = { to: string; label: string; /** What Recent calls it, when the label alone could be another page. */ recent?: string; match: (p: string, search?: string) => boolean; group?: string; only?: boolean; soon?: boolean };
+export type Item = { to: string; label: string; icon: IconName; match: (p: string) => boolean; tab?: (p: string) => boolean; layer?: Sub[]; layerHas?: (p: string) => boolean; badge?: number; group?: string; tree?: boolean; /** C-178: it folds open to its conversations (MenuChats) */ chats?: { leads: boolean; sent: boolean }; /** D248: the item has no page of its own (Manager opens Tasks), so its first page still gets a crumb. */ noPage?: boolean; /** Nothing to pick on holding its tab. */ plain?: boolean };
 // D247 (Heston, Dec 6): Clients in the menu is a tree, client › project › what's inside the project. The three pages that
 // were its layer (Overview, Companies, Testimonials) are tabs on the Clients page.
 export type ClientTree = { _id: string; name: string; picture?: string | null; projects: { _id: string; label: string }[] }[];
@@ -114,7 +115,7 @@ export const STAGE_TO: Record<string, string> = { "Creative planning": "/creativ
   Proposals: "/proposals/overview", Contracts: "/sign/overview", Clients: "/clients/overview", Vendors: "/vendors/overview", Payments: "/payments" };
 // D176 (Nov 15): every submenu item gets an icon, one per kind of thing (the same kind has the same icon wherever it appears).
 export const SUB_ICON: Record<string, IconName> = {
-  "/production": "overview", "/payments": "overview", "/projects": "folder", "/vendors/bookings": "booking", "/vendors/briefings": "briefing",
+  "/delivery?area=clients": "building", "/delivery?area=projects": "folder", "/delivery?area=oneoffs": "package", "/production": "overview", "/payments": "overview", "/projects": "folder", "/vendors/bookings": "booking", "/vendors/briefings": "briefing",
   "/production/call-sheets": "call-sheet", "/production/shot-lists": "shot-list", "/production/shoots": "clapper", "/production/pictures": "image", "/production/looks": "palette", "/production/sun": "cloud-sun", "/production/calendar": "calendar", "/production/gear": "case",
   "/review/overview": "review", "/activity": "activity", "/production/delivery": "package",
   "/clients/pipeline": "funnel", "/clients": "building", "/clients/follow-ups": "flag", "/clients/testimonials": "star",
@@ -200,11 +201,11 @@ const PRE_PRO: Sub[] = [
 ];
 const inPrePro = (p: string) => starts(p, "/pre-pro", "/production/pre-pro", "/production/shot-lists", "/production/call-sheets", "/production/gear", "/vendors") && !starts(p, "/vendors/payments", "/vendors/overview");
 const inShoots = (p: string) => p === "/production" || p === "/production/" || starts(p, "/production/shoots", "/production/prin-pro"); // the old Production overview sits here
-// Heston (Dec 23): "production tools" is a top-level item of its own, with its own dashboard, holding the desktop's tools.
+// Heston (Dec 23): "production tools", since renamed "Scout tools" (C-173; its addresses stay), is a top-level item of its own, with its own dashboard, holding the desktop's tools.
 // The Viewfinder, Light Meter and Sun Tracker need the phone's camera, so they're only in the iPhone app.
 const inTools = (p: string) => starts(p, "/production/tools", "/production/pictures", "/production/looks", "/production/sun");
-const PRODUCTION_TOOLS: Sub[] = [
-  { to: "/production/pictures", label: "Pictures", match: (p) => starts(p, "/production/pictures") },
+const SCOUT_TOOLS: Sub[] = [
+  { to: "/production/pictures", label: "Gallery", match: (p) => starts(p, "/production/pictures") },
   { to: "/production/looks", label: "LUTs and recipes", match: (p) => starts(p, "/production/looks") }, // C-166 (Dec 23): "Keep on the Mac: editor and importer for luts and recipes"
   { to: "/production/sun", label: "Sun Planner", match: (p) => starts(p, "/production/sun") }, // C-168 (Dec 23): "Approve, one sun planner"
 ];
@@ -216,6 +217,11 @@ const NEW_REVIEW: Sub[] = [
 ];
 const inReview = (p: string) => starts(p, "/review", "/v", "/activity", "/register", "/production/post-pro");
 const inDelivery = (p: string) => starts(p, "/delivery", "/production/delivery");
+// C-177 (Heston, Dec 23): Delivery folds open to its three lists. /delivery itself opens on Clients; one project's delivery lights Delivery.
+const areaOf = (q = "") => new URLSearchParams(q).get("area");
+const DELIVERY: Sub[] = ([["clients", "Clients"], ["projects", "Projects"], ["oneoffs", "One-offs"]] as const).map(([k, label]) => ({
+  to: `/delivery?area=${k}`, label, recent: `Delivery · ${label}`, match: (p, q) => /^\/delivery\/?$/.test(p) && (k === "clients" ? !["projects", "oneoffs"].includes(areaOf(q) ?? "") : areaOf(q) === k),
+}));
 const SALES: Sub[] = [
   { to: "/clients/pipeline", label: "Pipeline", match: (p) => starts(p, "/clients/pipeline", "/clients/deals", "/clients/estimates") },
   { to: "/clients/follow-ups", label: "Follow-ups", match: (p) => starts(p, "/clients/follow-ups") },
@@ -257,15 +263,15 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
   const g = (k: ToolKey) => TOOL_GROUPS[groupOf(k)].label;
   const byKey: Record<ToolKey, Item | null> = {
     dashboard: { to: "/", label: "Dashboard", icon: "home", match: (p) => p === "/", group: g("dashboard") },
-    messages: { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages", "/sent"), badge: msgs, group: g("messages") }, // Sent folds in
+    messages: { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages"), tab: (p) => starts(p, "/messages", "/sent"), layerHas: (p) => starts(p, "/messages", "/sent"), chats: { leads: true, sent: true }, badge: msgs, group: g("messages") }, // Sent folds in
     work: { to: "/work", label: "Manager", icon: "work", match: () => false, tab: inManager, layer: MANAGER, layerHas: inManager, noPage: true, group: g("work") },
     calendar: { to: "/production/calendar", label: "Calendar", icon: "calendar", match: (p) => starts(p, "/production/calendar"), group: g("calendar") },
     creative: { to: "/creative", label: "Creative planning", icon: "creative", match: () => false, tab: inCreative, layer: NEW_CREATIVE, layerHas: inCreative, group: g("creative") },
     prepro: { to: "/pre-pro", label: "Pre pro", icon: "clipboard", match: () => false, tab: inPrePro, layer: PRE_PRO, layerHas: inPrePro, group: g("prepro") },
     shoots: { to: "/production/shoots", label: "Shoots", icon: "clapper", match: inShoots, group: g("shoots") },
-    prodtools: { to: "/production/tools", label: "Production tools", icon: "crosshair", match: () => false, tab: inTools, layer: PRODUCTION_TOOLS, layerHas: inTools, group: g("prodtools") },
+    prodtools: { to: "/production/tools", label: "Scout tools", icon: "crosshair", match: () => false, tab: inTools, layer: SCOUT_TOOLS, layerHas: inTools, group: g("prodtools") },
     review: { to: "/review/overview", label: "Review", icon: "review", match: () => false, tab: inReview, layer: NEW_REVIEW, layerHas: inReview, group: g("review") },
-    delivery: { to: "/delivery", label: "Delivery", icon: "package", match: inDelivery, group: g("delivery") },
+    delivery: { to: "/delivery", label: "Delivery", icon: "package", match: (p) => inDelivery(p) && !/^\/delivery\/?$/.test(p), tab: inDelivery, layer: DELIVERY, layerHas: inDelivery, group: g("delivery") },
     clients: { to: "/clients/overview", label: "Clients", icon: "building", match: inClientsTabs, tab: (p) => starts(p, "/clients") && !inSales(p), tree: true, layerHas: (p) => starts(p, "/clients") && !inSales(p), group: g("clients") },
     sales: { to: "/sales", label: "Sales", icon: "presentation", match: () => false, tab: inSales, layer: SALES, layerHas: inSales, group: g("sales") },
     finances: { to: "/finances", label: "Finances", icon: "wallet", match: () => false, tab: inFinances, layer: financesLayer(payments), layerHas: inFinances, group: g("finances") },
@@ -287,7 +293,7 @@ function teamItems(can: (p: string) => boolean, role: string | null, payments = 
   const home: Item = { to: "/", label: "Dashboard", icon: "home", match: (p) => p === "/" };
   if (role === "editor") {
     const review: Item = { to: "/review", label: "Review", icon: "review", match: (p) => starts(p, "/review", "/v") };
-    const messages: Item = { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages"), badge: msgs, plain: true }; // Channels: everyone on the team is in some
+    const messages: Item = { to: "/messages", label: "Messages", icon: "mail", match: (p) => starts(p, "/messages"), layerHas: (p) => starts(p, "/messages"), chats: { leads: false, sent: false }, badge: msgs, plain: true }; // Channels: everyone on the team is in some
     return { main: [home, messages, review], tabs: [home, messages, review] };
   }
   const own = ownerItems(payments, saved, msgs);
@@ -297,7 +303,7 @@ function teamItems(can: (p: string) => boolean, role: string | null, payments = 
     const layer = it.layer?.filter((x) => can(x.to));
     if (it.layer && !layer?.length) continue;
     if (!it.layer && !can(it.to)) continue;
-    main.push({ ...it, to: can(it.to) ? it.to : layer![0].to, ...(layer ? { layer } : {}), ...(it.to === "/messages" && !can("/sent") ? { plain: true } : {}) });
+    main.push({ ...it, to: can(it.to) ? it.to : layer![0].to, ...(layer ? { layer } : {}), ...(it.chats && !can("/sent") ? { plain: true, chats: { leads: false, sent: false } } : {}) });
   }
   const tabbed = TAB_ORDER.map((to) => main.find((x) => x.to === to || (x.layer ?? []).some((s) => s.to === to && x.to === s.to))).filter((x): x is Item => !!x);
   for (const it of main) if (tabbed.length < TAB_MAX && !tabbed.includes(it)) tabbed.push(it); // a team member without some of them: the next items
@@ -305,6 +311,7 @@ function teamItems(can: (p: string) => boolean, role: string | null, payments = 
   return { main, tabs: tabbed };
 }
 
+const foldsOpen = (it: Item) => !!(it.layer || it.tree || it.chats);
 type SharedProject = { to: string; label: string };
 const CLIENT_PAYMENTS: Sub[] = [{ to: "/payments/invoices", label: "Invoices", match: (p) => starts(p, "/payments/invoices", "/i") },
   { to: "/payments/subscriptions", label: "Subscriptions", match: (p) => starts(p, "/payments/subscriptions", "/sub") }];
@@ -381,7 +388,7 @@ function ClientTreeFeed({ onData }: { onData: (t: ClientTree | undefined) => voi
 class QuietPart extends Component<{ children: React.ReactNode }, { off: boolean }> {
   state = { off: false };
   static getDerivedStateFromError() { return { off: true }; }
-  componentDidCatch(e: Error) { console.error("Clients menu", e); }
+  componentDidCatch(e: Error) { console.error("Menu list", e); }
   render() { return this.state.off ? null : this.props.children; }
 }
 
@@ -487,8 +494,8 @@ export function ShellFrame({ me, side, overlay, light, subtitle, logo, bizName, 
   const trail = useMemo(() => {
     const all = [...nav.main, ...nav.tabs];
     const section = all.find((it) => (it.tab ?? it.match)(path));
-    return section?.layer ? trailOf(section, nav.main, path, side) : [];
-  }, [nav, path, side]);
+    return section?.layer ? trailOf(section, nav.main, path, side, tabQuery) : [];
+  }, [nav, path, side, tabQuery]);
   // D175: the page area slides in when you change pages: from the right going later down the menu or deeper, from the left going back.
   const mainEl = useRef<HTMLDivElement>(null);
   const lastPath = useRef(path);
@@ -589,15 +596,15 @@ function LastOpened({ recent, path }: { recent: Recent[]; path: string }) {
 
 // Dec 5 (D237): Recent, the last three menu pages you opened. Kept in this browser (nothing is sent anywhere).
 type RecentPage = { to: string; label: string };
-export function useRecentPages(items: Item[], path: string, on: boolean): RecentPage[] {
+export function useRecentPages(items: Item[], path: string, on: boolean, search = ""): RecentPage[] {
   const read = (): RecentPage[] => { try { const v = JSON.parse(localStorage.getItem(placeKey("wp.recent")) ?? "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x.to === "string" && typeof x.label === "string").slice(0, 3) : []; } catch { return []; } };
   const [list, setList] = useState<RecentPage[]>(read);
   useEffect(() => {
     if (!on || path === "/") return;
     let hit: RecentPage | null = null;
     for (const it of items) {
-      const sub = it.layer?.find((x) => x.match(path));
-      if (sub) { hit = { to: sub.to, label: sub.label }; break; }
+      const sub = it.layer?.find((x) => x.match(path, search));
+      if (sub) { hit = { to: sub.to, label: sub.recent ?? sub.label }; break; }
       if (it.match(path) && it.to !== "/") { hit = { to: it.to, label: it.label }; break; }
     }
     if (!hit) return;
@@ -607,7 +614,7 @@ export function useRecentPages(items: Item[], path: string, on: boolean): Recent
       try { localStorage.setItem(placeKey("wp.recent"), JSON.stringify(next)); } catch { /* private window */ }
       return next;
     });
-  }, [path, items, on]);
+  }, [path, items, on, search]);
   return on ? list : []; // MT3: a client's or vendor's menu has no Recent, so another business's never shows there (a link page is one)
 }
 
@@ -645,7 +652,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
     setFolds((cur) => (cur[c._id] === true && (!viaTree || cur[projectHere!] === true) ? cur : { ...cur, [c._id]: true, ...(viaTree ? { [projectHere!]: true } : {}) }));
   }, [path, viaTree, !!tree]); // eslint-disable-line react-hooks/exhaustive-deps
   const placeMove = useMove(); // MT3: the account menu's "Switch to …"
-  const recentPages = useRecentPages(items, path, side === "owner");
+  const recentPages = useRecentPages(items, path, side === "owner", search);
   const acctPerms = usePerms();
   // Step 7: in a short window the menu scrolls; move it so the page you're on shows (after its layer has opened).
   useEffect(() => {
@@ -715,18 +722,18 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
         {items.map((it, i) => (
           <div key={it.to} style={{ display: "contents" }}>
             {it.group && it.group !== items[i - 1]?.group && <div className={`wp-navgroup${i === 0 ? " first" : ""}`} aria-hidden>{it.group}</div>}
-            <div className={`wp-navwrap${it.layer || it.tree ? " has-layer" : ""}`}>
+            <div className={`wp-navwrap${foldsOpen(it) ? " has-layer" : ""}`}>
               <a className={`wp-nav${!it.match(path) && layerOn(it) ? " in" : ""}`} aria-current={it.match(path) ? "page" : undefined} {...linkProps(it.to)} title={deskMenu?.state === "rail" ? it.label : undefined}>
                 <Icon name={it.icon} size={20} />
                 <span className="t">{it.label}</span>
                 {it.badge ? <Badge n={it.badge} label={`${it.badge} unread`} /> : null}
               </a>
-              {(it.layer || it.tree) && (
+              {foldsOpen(it) && (
                 <button type="button" className="layer-toggle" aria-expanded={isOpen(it)} aria-label={`${isOpen(it) ? "Close" : "Open"} the ${it.label} layer`}
                   onClick={() => setOpen((o) => {
                     if (isOpen(it)) return { ...o, [it.to]: false };
                     const n: Record<string, boolean> = {};
-                    for (const x of items) if (x.layer || x.tree) n[x.to] = x.to === it.to;
+                    for (const x of items) if (foldsOpen(x)) n[x.to] = x.to === it.to;
                     return n;
                   })}>
                   <Icon name={isOpen(it) ? "chevron-down" : "chevron-right"} size={16} />
@@ -734,10 +741,11 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
               )}
             </div>
             {it.tree && tree && isOpen(it) && <ClientTreeRows tree={tree.clients} tabs={tree.tabs} folds={folds} fold={fold} clientHere={clientHere} projectHere={viaTree ? projectHere : null} tabHere={treeKindHere(search)} />}
+            {it.chats && isOpen(it) && <QuietPart><MenuChats {...it.chats} /></QuietPart>}
             {it.layer && isOpen(it) && (
               <>
                 {it.layer.filter((s) => !s.group).map((s) => (
-                  <a key={s.to} className={`wp-sub${it.layer!.some((x) => x.group) ? " wp-stage wp-stagetop" : ""}`} aria-current={s.match(path) ? "page" : undefined} {...linkProps(s.to)} title={s.label}><Icon name={subIcon(s.to)} size={20} /><span>{s.label}</span>{s.soon && <span className="wp-soon">Soon</span>}</a>
+                  <a key={s.to} className={`wp-sub${it.layer!.some((x) => x.group) ? " wp-stage wp-stagetop" : ""}`} aria-current={s.match(path, search) ? "page" : undefined} {...linkProps(s.to)} title={s.label}><Icon name={subIcon(s.to)} size={20} /><span>{s.label}</span>{s.soon && <span className="wp-soon">Soon</span>}</a>
                 ))}
                 {it.layer.some((s) => s.group) && groupsOf(it.layer).map((g) => {
                   const kids = stageItems(it.layer!, g);
@@ -763,7 +771,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
                       </div>
                       {on && kids.map((s) => (
                         <Fragment key={s.to}>
-                          <a className="wp-sub wp-stagesub" aria-current={s.match(path) ? "page" : undefined} {...linkProps(s.to)} title={s.label}><Icon name={subIcon(s.to)} size={20} /><span>{s.label}</span></a>
+                          <a className="wp-sub wp-stagesub" aria-current={s.match(path, search) ? "page" : undefined} {...linkProps(s.to)} title={s.label}><Icon name={subIcon(s.to)} size={20} /><span>{s.label}</span></a>
                           {/* D150: the last-opened cuts sit under Post-pro, while you're in Post-pro */}
                           {s.to === "/activity" && side === "owner" && starts(path, "/review", "/v", "/activity") && recent.length > 0 && <LastOpened recent={recent} path={path} />}
                         </Fragment>
@@ -821,7 +829,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
 // D172: where you are, as a path of crumbs: Production › Pre-pro › Briefings. Each crumb opens the pages beside it.
 type Opt = { to: string; label: string; current: boolean };
 export type TrailCrumb = { label: string; to: string; options: Opt[] };
-export function trailOf(section: Item, sections: Item[], path: string, side: Side): TrailCrumb[] {
+export function trailOf(section: Item, sections: Item[], path: string, side: Side, search = ""): TrailCrumb[] {
   const opt = (to: string, label: string, current: boolean): Opt => ({ to, label, current });
   const out: TrailCrumb[] = [{ label: section.label, to: section.to, options: sections.map((x) => opt(x.to, x.label, x.to === section.to)) }];
   const layer = section.layer;
@@ -842,7 +850,7 @@ export function trailOf(section: Item, sections: Item[], path: string, side: Sid
     return out;
   }
   const pages = layer.filter((x) => !(side === "client" && x.to === "/review"));
-  const page = pages.find((x) => x.match(path));
+  const page = pages.find((x) => x.match(path, search));
   if (page && (page.to !== section.to || section.noPage)) out.push({ label: page.label, to: page.to, options: pages.map((x) => opt(x.to, x.label, x === page)) });
   return out;
 }
@@ -868,9 +876,9 @@ export function NavTrail({ crumbs, label }: { crumbs: TrailCrumb[]; label: strin
 
 // Phones: the menu button, logo, search and the account; under it where you are (the crumbs).
 function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, onMenu }: { me: Me; side: Side; items: Item[]; sections: Item[]; logo: string; bizName: string; onSearch?: () => void; bell?: boolean; onMenu: () => void }) {
-  const { path } = useLocation();
+  const { path, search } = useLocation();
   const section = items.find((it) => (it.tab ?? it.match)(path));
-  const crumbs = section?.layer ? trailOf(section, sections, path, side) : null;
+  const crumbs = section?.layer ? trailOf(section, sections, path, side, search) : null;
   return (
     <div className="wp-ptop">
       <div className="bar">
@@ -890,12 +898,12 @@ function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, on
 
 // Dec 15 (Heston): hold a tab and a panel rises from it with what's inside: Manager's pages, Calendar's views and a new
 // event, Messages' Inbox and Sent, and the sub-pages of any other tool put on the bar. Tools with nothing inside
-// (Dashboard, Shoots, Delivery, Clients) are plain tabs.
+// (Dashboard, Shoots, Clients) are plain tabs.
 // Dec 19 (C-013, C-014; W2): Create is a tab of its own, red, at the right (owner and team, when Create offers them
 // anything). One tap does what Settings › Tools › "One tap of Create" says; holding it raises the whole Create menu.
 type HoldEntry = { key: string; label: string; icon?: React.ReactNode; to?: string; run?: () => void; current?: boolean };
 const CAL_ENTRIES: Array<[string, string, IconName]> = [["month", "Month", "calendar"], ["week", "Week", "calendar"], ["agenda", "Agenda", "overview"]];
-export function holdEntries(it: Item, path: string): HoldEntry[] {
+export function holdEntries(it: Item, path: string, search = ""): HoldEntry[] {
   if (it.to === "/production/calendar") return [
     ...CAL_ENTRIES.map(([k, label, icon]) => ({ key: k, label, icon: <Icon name={icon} size={20} />, to: `/production/calendar?view=${k}` })),
     { key: "new", label: "New event", icon: <Icon name="calendar-plus" size={20} />, to: "/production/calendar?new=1" },
@@ -904,13 +912,13 @@ export function holdEntries(it: Item, path: string): HoldEntry[] {
     { key: "inbox", label: "Inbox", icon: <Icon name="inbox" size={20} />, to: "/messages", current: starts(path, "/messages") },
     { key: "sent", label: "Sent", icon: <Icon name="send" size={20} />, to: "/sent", current: starts(path, "/sent") },
   ];
-  return (it.layer ?? []).map((sub) => ({ key: sub.to, label: sub.label, to: sub.to, current: sub.match(path) }));
+  return (it.layer ?? []).map((sub) => ({ key: sub.to, label: sub.label, to: sub.to, current: sub.match(path, search) }));
 }
 
 const CREATE_TAB: Item = { to: "#create", label: "Create", icon: "plus", match: () => false };
 
 function TabBar({ items, create }: { items: Item[]; create: boolean }) {
-  const { path } = useLocation();
+  const { path, search } = useLocation();
   const prefs = useQuery(api.prefs.mine, create ? {} : "skip") as Record<string, unknown> | undefined; // a team member's is empty: the menu
   const createTap = createTapOf(prefs?.createTap);
   const made = useCreate();
@@ -920,7 +928,7 @@ function TabBar({ items, create }: { items: Item[]; create: boolean }) {
   return (
     <nav className="wp-tabbar" aria-label="Sections">
       {items.map((it) => {
-        const entries = it.to === "/" ? [] : holdEntries(it, path);
+        const entries = it.to === "/" ? [] : holdEntries(it, path, search);
         return entries.length ? <HoldTab key={it.to} it={it} path={path} entries={entries} title={it.label} /> : (
           <a key={it.to} className="wp-tab" aria-current={(it.tab ?? it.match)(path) ? "page" : undefined} {...linkProps(it.to)}>
             <Icon name={it.icon} size={20} />

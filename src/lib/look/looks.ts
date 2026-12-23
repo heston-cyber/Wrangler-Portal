@@ -46,8 +46,14 @@ export const targetName = (k: TargetKey | null) => TARGETS.find((t) => t.key ===
 
 const srgbIn = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const TO_709 = across(BT2020, BT709), TO_2020 = across(BT709, BT2020);
+const UP = 0.72, MID = 0.4614, logit = (v: number) => Math.log(v / (1 - v)), DARK = 0.004;
+/** A finished picture (what the phone gives with a stand-in or depth of field, or any photo) has been given contrast already: an S like `tone`'s, with
+ *  middle grey where sRGB has it. Taken as plain light, a log LUT's own contrast came on top of that and the look seemed put on twice (C-185). So the S comes
+ *  out again on the way to light. It is a likeness: Apple doesn't publish theirs. White ends some six stops up, as Apple Log does. */
+const unfinished = (v: number): number => (v < DARK ? (Math.max(0, v) / DARK) * unfinished(DARK) : 0.18 * 2 ** ((logit(Math.min(0.985, v)) - logit(MID)) / UP));
+const finished = (x: number): number => { const least = unfinished(DARK); return x <= least ? (Math.max(0, x) / least) * DARK : 1 / (1 + Math.exp(-(UP * Math.log2(x / 0.18) + logit(MID)))); };
 /** The camera's own numbers as scene light in BT.2020, Apple Log's space (0.18 is middle grey). */
-export const toScene = (e: Encoding) => (e === "appleLog" ? (v: Rgb): Rgb => v.map(LOGS.apple.decode) as Rgb : (v: Rgb): Rgb => mul(TO_2020, v.map(srgbIn) as Rgb));
+export const toScene = (e: Encoding) => (e === "appleLog" ? (v: Rgb): Rgb => v.map(LOGS.apple.decode) as Rgb : (v: Rgb): Rgb => mul(TO_2020, v.map(unfinished) as Rgb));
 /** Scene light to a picture for an ordinary screen: middle grey at 41%, as Rec.709 has it, then about seven stops up and
  *  down rolled off softly, so a bright window keeps its shape. */
 export const tone = (x: number) => (x <= 0 ? 0 : 1 / (1 + Math.exp(-(0.72 * Math.log2(x / 0.18) - 0.364))));
@@ -95,7 +101,7 @@ export const SKIN = ["#f6e0d2", "#eac4ab", "#d9a88a", "#c68a68", "#ab6f4d", "#8c
 /** A surface's color as this camera would hand it over. */
 export function signalOf(e: Encoding, hex: string): Rgb {
   const n = parseInt(hex.slice(1), 16), v: Rgb = [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-  return e === "appleLog" ? mul(TO_2020, v.map(srgbIn) as Rgb).map(LOGS.apple.encode) as Rgb : v;
+  return e === "appleLog" ? mul(TO_2020, v.map(srgbIn) as Rgb).map(LOGS.apple.encode) as Rgb : v.map((x) => finished(srgbIn(x))) as Rgb;
 }
 export const cssOf = (v: Rgb) => `rgb(${v.map((x) => Math.round(clip(x) * 255)).join(",")})`;
 

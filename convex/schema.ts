@@ -1664,6 +1664,7 @@ export default defineSchema({
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): shared as busy times only (Google sends no titles or details)
       answers: v.optional(v.boolean()),       // C-123 (Dec 22): read since the portal began noting unanswered invites (until then: read once more in full)
       removed: v.optional(v.boolean()),       // Dec 22: taken off WP's lists (nothing changes in Google). Always hidden; can be put back
+      parts: v.optional(v.boolean()),         // C-174 (Dec 23): a part of WP (Tasks, Marketing, Shoots) shows it, so it's read though the main calendar may hide it
       shownAt: v.optional(v.number()),        // Dec 22: when it was last shown or put back: a read begun before that doesn't count as up to date
       syncToken: v.optional(v.string()), syncedAt: v.optional(v.number()),
       // Review fix M6: a read cut short at the page cap carries on from here with the next pull (same query, same run).
@@ -1713,6 +1714,7 @@ export default defineSchema({
       busyOnly: v.optional(v.boolean()),      // C-083 (Dec 21): as the main account's
       answers: v.optional(v.boolean()),       // C-123 (Dec 22): as the main account's
       removed: v.optional(v.boolean()),       // Dec 22: as the main account's
+      parts: v.optional(v.boolean()),         // C-174 (Dec 23): as the main account's
       shownAt: v.optional(v.number()),        // Dec 22: as the main account's
     })),
     lastSyncedAt: v.optional(v.number()),
@@ -2171,7 +2173,7 @@ export default defineSchema({
     by: v.string(),
     createdAt: v.number(),
   }).index("by_project", ["projectId", "kind", "itemId"]).index("by_item", ["kind", "itemId"]).index("by_business", ["businessId"]),
-  // C-153 (Dec 23): the team's pictures: stills from the phone's Production tools and ones added on the site, in folders,
+  // C-153 (Dec 23): the team's pictures: stills from the phone's Scout tools and ones added on the site, in folders,
   // each shown on other things by links (lib/pictures.ts). The team's own: nothing a client or guest reads touches these;
   // a crew vendor only reaches their own (vendorPictures.ts).
   pictureFolders: defineTable({
@@ -2188,7 +2190,7 @@ export default defineSchema({
     byId: v.optional(v.id("users")),             // missing: they deleted their account
     by: v.string(),
     key: v.string(),                             // the phone's own id for it, so saving it twice makes one
-    tool: v.union(v.literal("viewfinder"), v.literal("meter"), v.literal("sun"), v.literal("upload")),
+    tool: v.union(v.literal("viewfinder"), v.literal("meter"), v.literal("sun"), v.literal("planner"), v.literal("upload")), // planner: Sun Planner and its shadow map (C-184)
     name: v.string(),
     facts: v.array(v.string()),                  // the lines under it (lens, light, place), up to 8
     at: v.number(),                              // when it was taken

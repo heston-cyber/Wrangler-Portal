@@ -1,8 +1,8 @@
 // Marketing › Calendar (MK3): T3.3 the switches and what they show, where a post sits, and what a drop means.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { FIRST, dayIn, daysOf, dropTime, isShown, linesOf, onOne, onThisDay, others, pageFor, planDrop, readShown, spot, stepFrom, timeOn, toneOf, weeksOf, whyNotThere } from "../src/modules/marketing/calendar/model";
-import { placeKey, setPlace } from "../src/lib/place";
-import type { Perms } from "../src/lib/teamAccess";
+import { dropTime, isShown, planDrop, spot, timeOn, toneOf, whyNotThere } from "../src/modules/marketing/calendar/model";
+import { calsOf, firstShown, partData, readShown, shownKey } from "../src/modules/production/calendarParts";
+import { setPlace } from "../src/lib/place";
 
 const post = (o: Record<string, unknown> = {}) => ({ _id: "p", title: "Post", status: "approved", day: "2026-12-24", time: "10:00", at: null, postedAt: null, places: [{ platform: "instagram" }, { platform: "tiktok" }], ...o }) as any;
 afterEach(() => { setPlace(null, false); vi.useRealTimers(); });
@@ -40,60 +40,53 @@ describe("Marketing: dropping a post on the Calendar (MK3)", () => {
     expect(plan({ time: null }, false, { day: "2026-12-26", loose: true })).toMatchObject({ save: { day: "2026-12-26", time: null } });
   });
 
-  test("the phone's day is always in the month on screen, and nothing links to a page the person can't open", () => {
-    expect([dayIn("2026-12-24", "2026-12-01", now.date), dayIn("2026-12-24", "2027-01-01", now.date), dayIn("2027-01-09", "2026-12-01", now.date)]).toEqual(["2026-12-24", "2027-01-01", "2026-12-22"]);
-    const shoot = { kind: "shoot", ref: { projectId: "p1" } }, task = { kind: "task", ref: { projectId: "p1" } }, event = { kind: "event", ref: { projectId: "p1" } };
-    const open = (x: typeof shoot, ...on: (keyof Perms)[]) => pageFor(x, Object.fromEntries(["marketing", ...on].map((k) => [k, true])) as Perms, true, "producer");
-    expect(open(shoot, "projects", "shoots")).toBe("/projects/p1");
-    // Review alone opens a project's videos, not its page.
-    expect([open(shoot, "review", "shoots"), open(shoot, "review", "production"), open(task, "review")]).toEqual(["/production/calendar", null, "/work"]);
-    expect([open(event, "projects", "shoots"), open(event, "projects")]).toEqual(["/production/calendar", null]);
-    expect(pageFor(shoot, {} as Perms, false)).toBe("/projects/p1"); // the owner
+});
+
+// C-174 (Heston, Dec 23): Tasks, Marketing and Shoots open the main calendar in place, each with only its own things on.
+describe("C-174: a part's own switches", () => {
+  test("each part opens with only its own things on, and remembers them for itself, one business at a time", () => {
+    const on = (p: "tasks" | "marketing" | "shoots") => Object.entries(firstShown(p).layers).filter(([, v]) => v).map(([k]) => k);
+    expect([on("tasks"), on("marketing"), on("shoots")]).toEqual([["tasks"], ["social"], ["shoots"]]);
+    expect(readShown("tasks", null)).toEqual(firstShown("tasks"));
+    const mine = { layers: { ...firstShown("marketing").layers, shoots: true }, cals: ["acct:a1:home"], platforms: { ...firstShown("marketing").platforms, tiktok: false } };
+    expect(readShown("marketing", JSON.stringify(mine))).toEqual(mine);
+    // Half-saved, older or broken: what can be read, over a first visit.
+    expect(readShown("shoots", '{"layers":{"tasks":true,"dates":"yes"},"cals":[1,"x"]}')).toEqual({ ...firstShown("shoots"), layers: { ...firstShown("shoots").layers, tasks: true }, cals: ["x"] });
+    for (const bad of ["", "nope", "[]", "3", "null"]) expect(readShown("tasks", bad)).toEqual(firstShown("tasks"));
+    setPlace("biz1", true); const one = shownKey("tasks");
+    setPlace("biz2", true); expect(shownKey("tasks")).not.toBe(one);
+    expect(new Set((["tasks", "marketing", "shoots"] as const).map(shownKey)).size).toBe(3);
+    expect(shownKey("tasks")).not.toContain("wp.cal.layers"); // the main calendar's own
+  });
+
+  test("Shoots starts with the calendar shoots go on; the others with none; what was picked wins", () => {
+    expect([calsOf("shoots", firstShown("shoots"), "work"), calsOf("shoots", firstShown("shoots"), null), calsOf("tasks", firstShown("tasks"), "work"), calsOf("marketing", firstShown("marketing"), "work")]).toEqual([["work"], [], [], []]);
+    expect(calsOf("shoots", { ...firstShown("shoots"), cals: [] }, "work")).toEqual([]); // turned off there
+  });
+
+  test("a part sees its own calendars on, and only their events; the main calendar's answer isn't changed", () => {
+    const d = { conn: { calendars: [{ id: "work", on: false }, { id: "home", on: true }] }, extra: [{ calendars: [{ id: "acct:1:x", on: true }] }], events: [{ calendarId: "work", n: 1 }, { calendarId: "home", n: 2 }, { calendarId: "acct:1:x", n: 3 }] };
+    const was = JSON.stringify(d), out = partData(d, ["work"]);
+    expect(out.conn.calendars.map((c) => c.on)).toEqual([true, false]);
+    expect(out.extra[0]!.calendars[0]!.on).toBe(false);
+    expect(out.events).toEqual([{ calendarId: "work", n: 1 }]);
+    expect(JSON.stringify(d)).toBe(was);
   });
 });
 
-describe("Marketing: Calendar's switches (MK3)", () => {
-  test("T3.3 each switch is remembered, for one business at a time, and a first visit shows the posts alone", () => {
-    expect(readShown(null)).toEqual(FIRST);
-    expect(others(FIRST)).toBe(false);
-    const mine = { ...FIRST, tiktok: false, shoots: true, cals: ["acct:a1:home"] };
-    expect(readShown(JSON.stringify(mine))).toEqual(mine);
-    expect(others(mine)).toBe(true);
-    // Half-saved, older or broken: what can be read, over a first visit.
-    expect(readShown('{"youtube":false,"cals":[1,"x"],"shoots":"yes"}')).toEqual({ ...FIRST, youtube: false, cals: ["x"] });
-    for (const bad of ["", "nope", "[]", "3", "null"]) expect(readShown(bad)).toEqual(FIRST);
-    setPlace("biz1", true); const one = placeKey("wp.mcal.shown");
-    setPlace("biz2", true); expect(placeKey("wp.mcal.shown")).not.toBe(one);
-  });
-
-  test("T3.3 a post shows while one of its platforms is on, a line for each; one that goes nowhere yet shows with any", () => {
-    const off = (...k: string[]) => ({ ...FIRST, ...Object.fromEntries(k.map((x) => [x, false])) });
-    expect(linesOf(post(), FIRST)).toEqual(["instagram", "tiktok"]);
-    expect(linesOf(post(), off("instagram"))).toEqual(["tiktok"]);
+describe("Marketing: posts on the calendar (MK3)", () => {
+  test("T3.3 a post shows while one of its platforms is on; one that goes nowhere yet shows with any", () => {
+    const off = (...k: string[]) => ({ instagram: true, tiktok: true, youtube: true, ...Object.fromEntries(k.map((x) => [x, false])) });
     expect([isShown(post(), off("instagram")), isShown(post(), off("instagram", "tiktok"))]).toEqual([true, false]);
     expect([isShown(post({ places: [] }), off("instagram", "tiktok")), isShown(post({ places: [] }), off("instagram", "tiktok", "youtube"))]).toEqual([true, false]);
-    expect(linesOf(post({ places: [] }), FIRST)).toEqual([null]);
   });
 
-  test("a posted post is on the day it went up; the rest in time order, the ones with no time first", () => {
+  test("a posted post is on the day it went up, and its colour says where it stands", () => {
     const up = post({ _id: "u", status: "posted", postedAt: Date.parse("2026-12-25T03:15:00Z") });
     expect(spot(up)).toEqual({ day: "2026-12-24", time: "21:15" });
-    expect(onThisDay([up, post({ _id: "a" }), post({ _id: "n", time: null }), post({ _id: "x", day: "2026-12-25" })], "2026-12-24").map((p) => p._id)).toEqual(["n", "a", "u"]);
     const now = Date.now();
     expect([toneOf(post({ status: "scheduled", at: now + 1000 }), now), toneOf(post({ status: "scheduled", at: now - 1000 }), now), toneOf(post({ status: "scheduled", at: now - 6 * 60_000 }), now), toneOf(post({ status: "review", at: now - 1000 }), now)]).toEqual(["blue", "blue", "red", "orange"]); // MK4: at its minute WP is on it
     expect((["failed", "reminder", "sending"] as const).map((state) => toneOf(post({ status: "scheduled", at: now - 1000, sends: [{ state }] }), now))).toEqual(["red", "red", "blue"]);
-    // A line for one platform is about that one: up on YouTube, failed on Instagram.
-    const both = { ...post({ status: "scheduled", at: now - 1000 }), posted: ["youtube"] as const, sends: [{ platform: "instagram" as const, state: "failed" as const }] };
-    expect((["youtube", "instagram"] as const).map((x) => toneOf(onOne(both, x), now))).toEqual(["gray", "red"]);
-  });
-
-  test("the days on screen: whole weeks of a month, a week, the rest of a month", () => {
-    expect([weeksOf("2026-12-22").length, weeksOf("2026-12-22")[0], weeksOf("2026-12-22").at(-1)]).toEqual([35, "2026-11-29", "2027-01-02"]);
-    expect(weeksOf("2026-02-10").length).toBe(28); // starts on a Sunday, four weeks
-    expect(weeksOf("2026-08-10").length).toBe(42);
-    expect(daysOf("week", "2026-12-22")).toEqual({ from: "2026-12-20", to: "2026-12-26" });
-    expect(daysOf("agenda", "2026-12-22")).toEqual({ from: "2026-12-22", to: "2026-12-31" });
-    expect([stepFrom("month", "2026-12-22", 1), stepFrom("week", "2026-12-22", -1), stepFrom("agenda", "2027-01-31", 1)]).toEqual(["2027-01-01", "2026-12-13", "2027-02-01"]);
   });
 
   test("a drop: noon, or later today; never on a day or for a time that has passed", () => {

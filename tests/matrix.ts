@@ -361,7 +361,8 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "callSheets.forClient": { callSheetId: ids.callSheetId }, "callSheets.forClientProject": { projectId: ids.projectId }, "callSheets.opened": { callSheetId: ids.callSheetId },
     "vendorPortal.callSheet": { callSheetId: ids.callSheetId }, "vendorPortal.callSheets": { businessId: ids.businessId }, "vendorPortal.openCallSheet": { callSheetId: ids.callSheetId },
     // Phase 5b step 5: Production › Calendar (owner only)
-    "calendarSync.range": { from: "2030-01-01", to: "2030-01-31" }, "calendarSync.linkOptions": {}, "calendarSync.setShown": { calendarId: "cal@x", on: false },
+    // C-174 (Dec 23): range also asks for a hidden calendar by name, as a part of WP does; readForPart starts reading one.
+    "calendarSync.range": { from: "2030-01-01", to: "2030-01-31", also: ["cal@x"] }, "calendarSync.readForPart": { calendarId: "cal@x" }, "calendarSync.linkOptions": {}, "calendarSync.setShown": { calendarId: "cal@x", on: false },
     "calendarSync.create": { title: "T", date: "2030-01-02", endDate: "2030-01-02", start: "10:00", end: "11:00", guests: [] },
     "calendarSync.update": { eventId: ids.calendarEventId, title: "T", date: "2030-01-02", endDate: "2030-01-02", start: "10:00", end: "11:00", guests: [], notify: false },
     "calendarSync.move": { eventId: ids.calendarEventId, date: "2030-01-03", endDate: "2030-01-03", start: "10:00", end: "11:00", notify: false },
@@ -412,7 +413,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "channels.update": { channelId: ids.channelId, name: "Changed" }, "channels.addPeople": { channelId: ids.channelId, people: [ids.vendorMemberId] }, "channels.removePerson": { channelId: ids.channelId, person: ids.vendorMemberId }, "channels.leave": { channelId: ids.channelId },
     "channels.read": { channelId: ids.channelId }, "channels.setAlerts": { channelId: ids.channelId, alerts: "none" }, "channels.uploadUrl": { channelId: ids.channelId }, "channels.post": { channelId: ids.channelId, text: "Hello", mentions: [ids.vendorMemberId] },
     // C-153 (Dec 23): a team picture in a folder, linked to the shoot, and the crew's side (Vee isn't booked: pictures.test.ts has one who is).
-    "pictures.have": { keys: ["matrixpicture01"] }, "pictures.folders": {}, "pictures.library": { folderId: ids.pictureFolderId }, "pictures.addFolder": { name: "Scout" }, "pictures.renameFolder": { folderId: ids.pictureFolderId, name: "Lobby 2" },
+    "pictures.have": { keys: ["matrixpicture01"] }, "pictures.folders": {}, "pictures.groups": {}, "pictures.library": { folderId: ids.pictureFolderId }, "pictures.addFolder": { name: "Scout" }, "pictures.renameFolder": { folderId: ids.pictureFolderId, name: "Lobby 2" },
     "pictures.removeFolder": { folderId: ids.pictureFolderId }, "pictures.uploadUrl": {}, "pictures.save": { storageId: ids.storageId, key: "matrixpicture02", tool: "viewfinder", name: "V", facts: [], at: 1, w: 1, h: 1, folderId: ids.pictureFolderId, to: { kind: "project", id: ids.projectId } },
     "pictures.rename": { id: ids.pictureId, name: "Renamed" }, "pictures.move": { ids: [ids.pictureId], folderId: null }, "pictures.remove": { ids: [ids.pictureId] },
     "pictureLinks.targets": { q: "" }, "pictureLinks.link": { ids: [ids.pictureId], folderId: ids.pictureFolderId, kind: "project", itemId: ids.projectId }, "pictureLinks.unlink": { id: ids.pictureId, kind: "shoot", itemId: ids.shootId },

@@ -189,7 +189,8 @@ describe("HD5 Tasks, To-do lists, Pipeline", () => {
   });
   it("Tasks: status board, calendar day, list groups and the locked stage board", () => {
     expect(tasks).toContain('dropZone("tasks", `s:${s}`, { line: true })');
-    expect(tasks).toContain('dropZone("tasks", `d:${d}`)');
+    // C-174 (Dec 23): the calendar is the main one in place; its own drag plans a task (tests/deskCalendar.test.tsx)
+    expect(tasks).toContain('<PartCalendar part="tasks"');
     expect(tasks).toContain('dropZone("tasks", `g:${g.key}`, { line: true })');
     expect(tasks).toContain('if (kind === "st") { show("Stage belongs to the project. Change it on the project."); return; }');
     // grouped by date: Today is today, This week tomorrow, Later the Monday after this week; Overdue isn't a target

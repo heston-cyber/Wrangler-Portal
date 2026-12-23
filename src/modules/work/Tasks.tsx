@@ -2,7 +2,8 @@
 // 1232:152593 / 153573 / 154378, All tasks as a Table 1233:154477 and a Board 1233:155239, and the phone screens 1237:*.
 // One page, three tabs (My tasks · All tasks · Templates) and four views (List · Board · Table · Calendar).
 // What a task holds (priority, date and deadline, reminders, labels, comments, files) is convex/work.ts and lib/tasks.ts.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy } from "../../lib/lazy";
 import { createPortal } from "react-dom";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -10,7 +11,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Sep, TopBar } from "../../shell/Shell";
 import { linkProps } from "../../lib/router";
-import { inDesktopApp } from "../../lib/inApp";
+import { inDesktopApp, openAppCalendar } from "../../lib/inApp";
 import { Menu, MenuGroup, MenuItem, MenuLabel, MenuSep, Modal, useConfirm, useMenuClose, useToast } from "../../ui/kit";
 import { Avatar, Button, Checkbox, DialogHeader, EmptyState, PageHeader, SkeletonRows, StatusChip, TextField } from "../../ui/wp";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -26,6 +27,9 @@ import { MAX_ATTACHMENT_BYTES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, before
 import { DateInput, MonthPicker, TimeInput } from "../../ui/pickers";
 import { beforesLeft, centralNote, stillAhead, studioClock, toCentral, toMine } from "../../lib/myTime";
 import { localToday } from "../../lib/pickDates";
+
+/** The Calendar view (C-174, Dec 23): the main calendar in place, with only the tasks on. */
+const PartCalendar = lazy(() => import("../production/Calendar").then((m) => ({ default: m.PartCalendar })));
 
 export type Task = FunctionReturnType<typeof api.work.all>["tasks"][number];
 type Full = NonNullable<FunctionReturnType<typeof api.work.get>>;
@@ -452,8 +456,8 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
   const tc = useColumns("tasks", taskCols(today, toggle));
   const homeMove = useMutation(api.homes.move);
   const hold = (t: Task) => ({ spec: menu.spec(t), drag: menu.canMove });
-  // Dec 15: where a held task lands. List and table groups (g:), the status board (s:), the stage board (st:, locked),
-  // calendar days (d:). Within a group it's an order (and, grouped by date, the day of the task it lands by).
+  // Dec 15: where a held task lands. List and table groups (g:), the status board (s:), the stage board (st:, locked);
+  // the calendar moves its own. Within a group it's an order (and, grouped by date, the day of the task it lands by).
   const dropTask = async (id: string, at: DropAt) => {
     const t = d?.tasks.find((x) => x._id === id);
     if (!t) return;
@@ -461,7 +465,6 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
     const fail = (e: unknown) => show(errLine(e));
     try {
       if (kind === "st") { show("Stage belongs to the project. Change it on the project."); return; }
-      if (kind === "d") { if (t.due !== key) await placeM({ taskId: id, due: key }); return; }
       if (kind === "s") { await placeM({ taskId: id, before: at.before, ...(key !== t.status ? { status: key as Status } : {}) }); return; }
       if (kind !== "g") return;
       const g = groups.find((x) => x.key === key);
@@ -530,16 +533,16 @@ export function TasksPage({ tab }: { tab: "mine" | "all" }) {
       <div className={`wp-page mg-page v-${view}`}>
         <PageHeader eyebrow="Manager" title="Tasks" sub={tab === "mine" ? "Everything given to you, from every project, shoot and client." : "Every task in the business. Group, sort and filter; click a row to open it."}
           actions={<>
-            <div className="mg-views" role="group" aria-label="View">{VIEWS.map((v) => <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => setView(v.key)}><Icon name={v.icon} size={14} /><span>{v.label}</span></button>)}</div>
+            <div className="mg-views" role="group" aria-label="View">{VIEWS.map((v) => <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => { if (v.key !== "calendar" || !openAppCalendar("tasks")) setView(v.key); }}><Icon name={v.icon} size={14} /><span>{v.label}</span></button>)}</div>
             {tab === "all" && canEdit && <Menu label="More" align="end" trigger={(p) => <button type="button" className="icon-btn" aria-label="More" {...p}><Icon name="more" size={20} /></button>}><MenuItem icon={<Icon name="download" size={16} />} onSelect={() => setImporting(true)}>Import from Todoist</MenuItem></Menu>}
             <Button variant="primary" icon="plus" onClick={() => setAdding((n) => n + 1)}>New task</Button>
           </>} />
         <TaskTabs here={tab === "mine" ? "My tasks" : "All tasks"} tools={tools} />
         {d !== undefined && <QuickAdd today={today} labels={labels} canPlace={canEdit} openKey={adding} show={show} onMade={(id, o) => { if (o) setOpen(id); }} />}
         {d === undefined ? <div className="mg-empty"><SkeletonRows n={5} /></div>
+          : view === "calendar" ? <Suspense fallback={<div className="mg-empty"><SkeletonRows n={5} /></div>}><PartCalendar part="tasks" tasks={ts} onTask={setOpen} /></Suspense>
           : <DragScope group="tasks" onDrop={(id, at) => void dropTask(id, at)}>{
             view === "board" ? (by === "stage" ? <StageBoard ts={ts} today={today} onOpen={setOpen} hold={hold} /> : <StatusBoard ts={ts} today={today} onOpen={setOpen} hold={hold} />)
-          : view === "calendar" ? <CalendarView ts={ts} today={today} onOpen={setOpen} hold={hold} />
           : groups.length === 0 ? empty
           : view === "table" ? <TableView groups={groups} onOpen={setOpen} onAdd={addTo} hold={hold} tc={tc} />
           : <>
@@ -666,36 +669,6 @@ function StageBoard({ ts, today, onOpen, hold }: { ts: Task[]; today: string; on
     </>
   );
 }
-/** Calendar (1092-39823): a month, week starting Sunday; drag a task to another day to change its date. */
-function CalendarView({ ts, today, onOpen, hold }: { ts: Task[]; today: string; onOpen: (id: string) => void; hold: HoldOf }) {
-  const [month, setMonth] = useState(() => today.slice(0, 7));
-  const first = new Date(`${month}-01T12:00:00Z`);
-  const start = plusDays(`${month}-01`, -first.getUTCDay());
-  const days = Array.from({ length: 42 }, (_, i) => plusDays(start, i));
-  const shift = (n: number) => { const d = new Date(`${month}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); setMonth(d.toISOString().slice(0, 7)); };
-  // A repeating task's next time, faded.
-  const nextOf = (t: Task) => (t.repeat && t.due && !t.repeat.after && t.status !== "done" ? plusDays(t.due, t.repeat.every === "day" ? 1 : t.repeat.every === "week" ? 7 : 30) : null);
-  return (
-    <div className="wk-cal glass">
-      <div className="wk-calhead"><button className="icon-btn sm" aria-label="Previous month" onClick={() => shift(-1)}><Icon name="arrow-left" size={16} /></button><b>{first.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" })}</b><button className="icon-btn sm" aria-label="Next month" onClick={() => shift(1)}><Icon name="arrow-right" size={16} /></button><span className="sp" /><span className="secondary wp-small hide-sm">Drag a task to another day to change its date (on a phone, hold it first). A flag is a deadline. A repeating task shows its next time faded.</span></div>
-      <div className="wk-grid">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => <span key={d} className="wk-dow">{d}</span>)}
-        {days.map((d) => {
-          const here = ts.filter((t) => t.due === d), ends = ts.filter((t) => t.deadline === d && t.due !== d), ghosts = ts.filter((t) => nextOf(t) === d);
-          return (
-            <div key={d} className={`wk-day${d === today ? " today" : ""}${d.slice(0, 7) !== month ? " out" : ""}`} {...dropZone("tasks", `d:${d}`)}>
-              <span className="n">{Number(d.slice(8))}</span>
-              {here.map((t) => <Holdable as="button" key={t._id} id={t._id} {...hold(t)} type="button" className={`wk-chip${t.status === "done" ? " done" : t.due! < today ? " late" : ""}`} onClick={() => onOpen(t._id)}>{t.title}</Holdable>)}
-              {ends.map((t) => <button key={`e${t._id}`} className={`wk-chip dl${t.status !== "done" && d < today ? " late" : ""}`} onClick={() => onOpen(t._id)}><Icon name="flag" size={14} />{t.title}</button>)}
-              {ghosts.map((t) => <span key={`g${t._id}`} className="wk-chip ghost">{t.title}</span>)}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 // ---------- a task open (S9 1231:153323) ----------
 
 const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
