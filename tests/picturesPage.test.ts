@@ -5,20 +5,26 @@ import { AT_ONCE, fitWithin, inSteps, KIND_ICON } from "../src/lib/pictures";
 import { STEP, TARGET_KINDS } from "../convex/lib/pictures";
 import { canOpen, pathNeeds } from "../src/lib/teamAccess";
 import { ownerItems, subIcon } from "../src/shell/Shell";
+import { isDashboard, sectionOfPath } from "../src/lib/recent";
 import { PERMS, type Perms } from "../convex/lib/perms";
 
 const only = (...on: string[]) => Object.fromEntries(PERMS.map((p) => [p, on.includes(p)])) as Perms;
 
 describe("Pictures page", () => {
-  it("is in the menu under Shoots, and lights Shoots up", () => {
-    const shoots = ownerItems().main.find((i) => i.label === "Shoots")!;
-    expect(shoots.layer!.map((x) => [x.label, x.to])).toEqual([["All shoots", "/production/shoots"], ["Pictures", "/production/pictures"], ["LUTs and recipes", "/production/looks"]]);
-    for (const p of ["/production/pictures", "/production/pictures/abc", "/production/shoots/abc"]) expect(shoots.layerHas!(p)).toBe(true);
-    expect(shoots.layer!.filter((x) => x.match("/production/pictures/abc")).map((x) => x.label)).toEqual(["Pictures"]);
+  it("is in the menu under Production tools, below Shoots, and lights that up, not Shoots", () => {
+    const main = ownerItems().main, tools = main.find((i) => i.label === "Production tools")!, shoots = main.find((i) => i.label === "Shoots")!;
+    expect(main.indexOf(tools)).toBe(main.indexOf(shoots) + 1);
+    expect(tools.to).toBe("/production/tools"); // its own dashboard
+    expect(tools.layer!.map((x) => [x.label, x.to])).toEqual([["Pictures", "/production/pictures"], ["LUTs and recipes", "/production/looks"]]);
+    for (const p of ["/production/tools", "/production/pictures", "/production/pictures/abc", "/production/looks/rx-1"]) { expect(tools.layerHas!(p), p).toBe(true); expect(shoots.match(p), p).toBe(false); expect(sectionOfPath(p), p).toBe("prodtools"); }
+    expect(shoots.layer).toBeUndefined(); expect(shoots.match("/production/shoots/abc")).toBe(true);
+    expect(tools.layer!.filter((x) => x.match("/production/pictures/abc")).map((x) => x.label)).toEqual(["Pictures"]);
     expect(subIcon("/production/pictures")).toBe("image");
   });
   it("opens for Shoots only, never for an Editor", () => {
-    expect(pathNeeds("/production/pictures/abc")).toEqual(["shoots"]);
+    for (const p of ["/production/tools", "/production/pictures/abc"]) expect(pathNeeds(p), p).toEqual(["shoots"]);
+    expect(isDashboard("/production/tools")).toBe(true);
+    expect(canOpen("/production/tools", only("production", "projects"), true, "producer")).toBe(false);
     expect(canOpen("/production/pictures", only("shoots"), true, "producer")).toBe(true);
     expect(canOpen("/production/pictures", only("production", "projects"), true, "producer")).toBe(false);
     expect(canOpen("/production/pictures", only("shoots", "review"), true, "editor")).toBe(false);

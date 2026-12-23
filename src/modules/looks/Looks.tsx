@@ -33,7 +33,7 @@ export default function Looks() {
 
   return (
     <>
-      <TopBar><a {...linkProps("/production/shoots")}>Shoots</a><Sep /><span className="here">LUTs and recipes</span></TopBar>
+      <TopBar><a {...linkProps("/production/tools")}>Production tools</a><Sep /><span className="here">LUTs and recipes</span></TopBar>
       <div className={`wp-page prod lut-page${over ? " over" : ""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
         onDrop={(e) => { setOver(false); if (e.dataTransfer.files.length) { e.preventDefault(); void up.send(e.dataTransfer.files); } }}>
         <PageHeader title="LUTs and recipes" sub="Looks for the phone's Viewfinder. Import .cube LUTs, build recipes with them, and see them on your own pictures. Only your team sees them."

@@ -79,7 +79,7 @@ export function pathNeeds(path: string): Perm[] | "any" | "owner" {
   if (starts(path, "/work")) return ["projects"];
   if (starts(path, "/creative/locations")) return ["shoots"]; // 5k: places are Shoots'
   if (starts(path, "/creative")) return ["projects"]; // 5l: creative docs, canvases and brand kits
-  if (starts(path, "/production/call-sheets", "/production/shoots", "/production/pictures", "/production/looks", "/production/calendar", "/production/prin-pro")) return ["shoots"];
+  if (starts(path, "/production/call-sheets", "/production/shoots", "/production/tools", "/production/pictures", "/production/looks", "/production/calendar", "/production/prin-pro")) return ["shoots"];
   if (starts(path, "/production")) return ["production", "shoots"];
   if (starts(path, "/vendors/payments")) return ["vendorPayments"];
   if (starts(path, "/vendors")) return ["production"];

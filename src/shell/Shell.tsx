@@ -196,10 +196,11 @@ const PRE_PRO: Sub[] = [
   { to: "/production/gear", label: "Gear", match: (p) => starts(p, "/production/gear") },
 ];
 const inPrePro = (p: string) => starts(p, "/pre-pro", "/production/pre-pro", "/production/shot-lists", "/production/call-sheets", "/production/gear", "/vendors") && !starts(p, "/vendors/payments", "/vendors/overview");
-const inShoots = (p: string) => p === "/production" || p === "/production/" || starts(p, "/production/shoots", "/production/pictures", "/production/looks", "/production/prin-pro"); // the old Production overview sits here
-// C-153, C-165 (Heston, Dec 23): "a menu for the saved image gallery from the phone". The production tools themselves are the phone's only.
-const SHOOTS: Sub[] = [
-  { to: "/production/shoots", label: "All shoots", match: (p) => inShoots(p) && !starts(p, "/production/pictures", "/production/looks") },
+const inShoots = (p: string) => p === "/production" || p === "/production/" || starts(p, "/production/shoots", "/production/prin-pro"); // the old Production overview sits here
+// Heston (Dec 23): "production tools" is a top-level item of its own, with its own dashboard, holding the desktop's tools.
+// The Viewfinder, Light Meter and Sun Tracker need the phone's camera, so they're only in the iPhone app.
+const inTools = (p: string) => starts(p, "/production/tools", "/production/pictures", "/production/looks");
+const PRODUCTION_TOOLS: Sub[] = [
   { to: "/production/pictures", label: "Pictures", match: (p) => starts(p, "/production/pictures") },
   { to: "/production/looks", label: "LUTs and recipes", match: (p) => starts(p, "/production/looks") }, // C-166 (Dec 23): "Keep on the Mac: editor and importer for luts and recipes"
 ];
@@ -257,7 +258,8 @@ export function ownerItems(payments = false, saved: Tools = DEFAULT_TOOLS, msgs 
     calendar: { to: "/production/calendar", label: "Calendar", icon: "calendar", match: (p) => starts(p, "/production/calendar"), group: g("calendar") },
     creative: { to: "/creative", label: "Creative planning", icon: "creative", match: () => false, tab: inCreative, layer: NEW_CREATIVE, layerHas: inCreative, group: g("creative") },
     prepro: { to: "/pre-pro", label: "Pre pro", icon: "clipboard", match: () => false, tab: inPrePro, layer: PRE_PRO, layerHas: inPrePro, group: g("prepro") },
-    shoots: { to: "/production/shoots", label: "Shoots", icon: "clapper", match: () => false, tab: inShoots, layer: SHOOTS, layerHas: inShoots, group: g("shoots") },
+    shoots: { to: "/production/shoots", label: "Shoots", icon: "clapper", match: inShoots, group: g("shoots") },
+    prodtools: { to: "/production/tools", label: "Production tools", icon: "crosshair", match: () => false, tab: inTools, layer: PRODUCTION_TOOLS, layerHas: inTools, group: g("prodtools") },
     review: { to: "/review/overview", label: "Review", icon: "review", match: () => false, tab: inReview, layer: NEW_REVIEW, layerHas: inReview, group: g("review") },
     delivery: { to: "/delivery", label: "Delivery", icon: "package", match: inDelivery, group: g("delivery") },
     clients: { to: "/clients/overview", label: "Clients", icon: "building", match: inClientsTabs, tab: (p) => starts(p, "/clients") && !inSales(p), tree: true, layerHas: (p) => starts(p, "/clients") && !inSales(p), group: g("clients") },
@@ -882,7 +884,7 @@ function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, on
 
 // Dec 15 (Heston): hold a tab and a panel rises from it with what's inside: Manager's pages, Calendar's views and a new
 // event, Messages' Inbox and Sent, and the sub-pages of any other tool put on the bar. Tools with nothing inside
-// (Dashboard, Delivery, Clients) are plain tabs.
+// (Dashboard, Shoots, Delivery, Clients) are plain tabs.
 // Dec 19 (C-013, C-014; W2): Create is a tab of its own, red, at the right (owner and team, when Create offers them
 // anything). One tap does what Settings › Tools › "One tap of Create" says; holding it raises the whole Create menu.
 type HoldEntry = { key: string; label: string; icon?: React.ReactNode; to?: string; run?: () => void; current?: boolean };

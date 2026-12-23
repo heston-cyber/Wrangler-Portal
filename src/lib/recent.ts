@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { placeKey } from "./place";
 
-export type SectionKey = "projects" | "creative" | "prepro" | "shoots" | "review" | "delivery" | "clients" | "sales" | "finances" | "marketing";
+export type SectionKey = "projects" | "creative" | "prepro" | "shoots" | "prodtools" | "review" | "delivery" | "clients" | "sales" | "finances" | "marketing";
 export type RecentItem = { path: string; label: string; at: number; section?: SectionKey };
 
 /** Each section's dashboard, then the pages under it (the iPhone's SECTIONS: root, pages and also). */
@@ -13,6 +13,7 @@ export const SECTION_PATHS: Record<SectionKey, { root: string; under: string[] }
   creative: { root: "/creative", under: ["/creative"] },
   prepro: { root: "/pre-pro", under: ["/pre-pro", "/production/shot-lists", "/production/call-sheets", "/production/gear", "/vendors", "/production/pre-pro"] },
   shoots: { root: "/production/shoots", under: ["/production/shoots", "/production/calendar", "/production"] },
+  prodtools: { root: "/production/tools", under: ["/production/tools", "/production/pictures", "/production/looks"] },
   review: { root: "/review", under: ["/review", "/register", "/activity", "/v", "/cut"] },
   delivery: { root: "/delivery", under: ["/delivery", "/production/delivery"] },
   clients: { root: "/clients/overview", under: ["/clients"] },
@@ -22,7 +23,7 @@ export const SECTION_PATHS: Record<SectionKey, { root: string; under: string[] }
 };
 const KEYS = Object.keys(SECTION_PATHS) as SectionKey[];
 /** Dashboards themselves aren't worth a row: they're where the strip is. */
-const DASHBOARDS = new Set(["/", "/work", "/creative", "/pre-pro", "/review", "/review/overview", "/delivery", "/clients/overview", "/sales", "/finances", "/marketing",
+const DASHBOARDS = new Set(["/", "/work", "/creative", "/pre-pro", "/production/tools", "/review", "/review/overview", "/delivery", "/clients/overview", "/sales", "/finances", "/marketing",
   "/production", "/payments", "/sign/overview", "/proposals/overview", "/vendors/overview"]);
 
 const bare = (p: string) => { const q = p.split(/[?#]/)[0].replace(/\/+$/, ""); return q || "/"; };
