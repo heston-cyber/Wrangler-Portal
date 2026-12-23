@@ -95,7 +95,8 @@ const OPEN: Record<string, string> = {
   "signCopies.opened": "the same link: counts an open of that copy only; rate-limited",
   "briefings.markRead": "the same link: records \"I've read it\" for that briefing only (named only on a person's own link); a missing token is refused; rate-limited",
   "clientOnboard.state": "Phase 7 step 3: a client's own onboarding progress (their own person row and company); null for anyone else, tested in clientOnboard.test.ts",
-  "setup.state": "Phase 7 step 2: the owner's own business's setup progress; null for anyone else (and for Wrangler), tested in setup.test.ts",
+  "setup.state": "Phase 7 step 2: the owner's own business's setup progress; null for anyone else, tested in setup.test.ts",
+  "setupTrack.progress": "Dec 23: the caller's own setup steps in the business they're in, and which are done; null for anyone signed out, tested in setupTrack.test.ts",
   "setup.next": "First-time setup (Dec 22): only which of the caller's own setup pages to open next (/setup or /welcome); null for anyone else, tested in setup, clientOnboard and vendorOnboard tests",
   "demo.welcome": "D212: a demo link's welcome (whose link, or ended); off the demo deployment always \"missing\" (demo.test.ts)",
   "demo.me": "D212: the demo bar's side and names for a demo login; null for anyone else (demo.test.ts)",
@@ -732,6 +733,12 @@ for (const f of ["newest", "start", "emailMe"]) {
 
 // Dec 23: Settings › Downloads keeps track of WP's own apps, per login; the Mac app says it's open (myApps.test.ts).
 SIGNED_IN.add("myApps.opened"); VENDOR.add("myApps.opened");
+// Dec 23: the setup tracker: a person's own steps in the business they're in, never anyone else's (setupTrack.test.ts).
+for (const f of ["setupTrack.skip", "setupTrack.walked", "setupTrack.finish", "setupTrack.macDone"]) {
+  // The matrix's client and vendor are from before setup existed, so they have no steps to skip (ST3, ST4: one who has).
+  if (f !== "setupTrack.skip") { SIGNED_IN.add(f); VENDOR.add(f); }
+  for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r][f] = "their own setup steps only (setupTrack.test.ts)";
+}
 for (const r of ["producer", "editor", "bookkeeper"] as const) TEAM[r]["myApps.opened"] = "their own login's row only (myApps.test.ts)";
 
 // C-166 (Dec 23): the look recipes and LUTs are the owner's and the Producer's (the Shoots switch), never an Editor's.

@@ -30,7 +30,7 @@ const STEPS: Record<Kind, number> = { full: 4, short: 2, existing: 0 }; // full:
 const VENDOR_ROLES = ["Shooter", "Editor", "Colourist", "Drone pilot", "Sound"];
 
 /** The vendor's record in one of their businesses, and which onboarding it gets. */
-async function me(ctx: Ctx, businessId: Id<"businesses"> | undefined) {
+export async function me(ctx: Ctx, businessId: Id<"businesses"> | undefined) {
   const ids = await vendorBusinessIds(ctx); // a vendor login, or refused
   const m = await asVendor(ctx, businessId);
   const kind: Kind = ids.indexOf(m.biz) > 0 ? "short" : m.vendor.inviteExpiresAt === undefined ? "existing" : "full";

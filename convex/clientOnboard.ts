@@ -31,7 +31,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const STEPS = ["about", "company", "prefs", "tour"] as const;
 
 /** The signed-in client's person row (and company) in the business they're looking at. */
-async function mine(ctx: QueryCtx | MutationCtx) {
+export async function mine(ctx: QueryCtx | MutationCtx) {
   const v = await viewerOf(ctx);
   // Review (Dec 22): a client whose access was taken back, or who left, still has their login but no business. Their row on
   // the company stays, so it must not let them read or change that company any more.
@@ -51,7 +51,7 @@ async function mustMine(ctx: QueryCtx | MutationCtx) {
 }
 
 /** Here before Phase 7: their invite (in this business) has no end date (D114: they see only the tour). */
-async function wasHere(ctx: QueryCtx | MutationCtx, email: string) {
+export async function wasHere(ctx: QueryCtx | MutationCtx, email: string) {
   const inv = (await ctx.db.query("invites").withIndex("by_email", (q) => q.eq("email", email)).collect()).filter((i) => !i.revokedAt);
   return inv.length > 0 && inv.every((i) => i.expiresAt === undefined);
 }

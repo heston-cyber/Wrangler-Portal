@@ -31,6 +31,7 @@ export const ACCOUNT_MAP: Record<string, { action: AccountAction; why: string }>
   appHandoffs: { action: "delete", why: "the app's one-time codes for opening portal pages, and which pages it opened" },
   appDevices: { action: "delete", why: "alerts to the apps on their devices" },
   myApps: { action: "delete", why: "which of WP's own apps they downloaded or opened" },
+  setupTracks: { action: "delete", why: "which setup steps they skipped or finished in each business" },
   bellItems: { action: "delete", why: "their own bell" },
   opens: { action: "delete", why: "their \"last opened\" list" },
   msgReads: { action: "delete", why: "where they had read up to in each conversation" },

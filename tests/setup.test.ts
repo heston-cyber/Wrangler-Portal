@@ -1,5 +1,5 @@
 // Phase 7 step 2 (Heston, Nov 18: "Approved"): a new business's setup (D109, D111, D114). T7.2 (business): Finish later
-// keeps every answer and the step they were on; the Home checklist reflects what's done. T7.8: Wrangler never sees setup.
+// keeps every answer and the step they were on; the Home checklist reflects what's done. T7.8: a client, a stranger and another business stay out (Wrangler has setup too since the tracker, Dec 23).
 // T7.9: the new business's emails carry its own name. A team member and another business can't change it.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
@@ -45,13 +45,11 @@ async function newBusiness(w: W, mails: Sent[]) {
 }
 
 describe("Phase 7 step 2 · a new business's setup", () => {
-  test("T7.8 Wrangler never sees setup; another business's owner and a client can't change it", async () => {
+  test("T7.8 Wrangler has setup too (Dec 23); another business's owner and a client can't change it", async () => {
     const w = await world();
     const mails: Sent[] = [];
     stub(mails);
-    expect(await w.heston.query(api.setup.state, {})).toBeNull();
-    await expect(w.heston.mutation(api.setup.saveRates, { hourly: 1 })).rejects.toThrow(/Settings › Pricing/);
-    await expect(w.heston.mutation(api.setup.firstClient, { company: "X Co", name: "X", email: "x@x.example" })).rejects.toThrow(/Clients › Companies/);
+    expect(await w.heston.query(api.setup.state, {})).toMatchObject({ business: "Wrangler Productions", finished: true, connections: { stripe: true } });
     const nora = await newBusiness(w, mails);
     expect(await nora.query(api.setup.state, {})).toMatchObject({ business: "Juniper & Ash Studio", first: "Nora", step: 0, finished: false, hidden: false,
       done: { business: false, email: false, pricing: false, connections: false, client: false }, connections: { stripe: false, dropbox: false, claude: false, calendar: false } });
@@ -64,7 +62,7 @@ describe("Phase 7 step 2 · a new business's setup", () => {
     expect(await nora.query(api.setup.next, {})).toBe("/setup");
     expect(await w.t.query(api.setup.state, {})).toBeNull();
     await expect(w.maya.mutation(api.setup.step, { done: "business", at: 1 })).rejects.toThrow();
-    await w.heston.mutation(api.setup.step, { done: "business", at: 1 }); // Heston's own business: nothing happens
+    await w.heston.mutation(api.setup.step, { done: "business", at: 1 }); // Heston's own business only
     expect((await nora.query(api.setup.state, {})).done.business).toBe(false);
   });
 
