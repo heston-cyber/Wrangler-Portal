@@ -110,11 +110,11 @@ describe("H2-T5 the drill backend ends empty", () => {
 
 describe("H2-T6 the drill workflow never holds live's or the preview's key", () => {
   const yml = readFileSync(".github/workflows/restore-drill.yml", "utf8");
-  it("uses only the drill key and no GitHub environment", () => {
+  it("names only the drill key, and runs in the main-only environment without the live key", () => {
     expect(yml).toContain("secrets.CONVEX_DRILL_DEPLOY_KEY");
     expect(yml).not.toMatch(/secrets\.CONVEX_DEPLOY_KEY\b/);
     expect(yml).not.toMatch(/secrets\.CONVEX_DEV_DEPLOY_KEY/);
-    expect(yml).not.toMatch(/^\s+environment:/m);
+    expect(yml.match(/^\s+environment:.*$/gm)).toEqual(["    environment: production-checks"]); // for the passphrase and the homes' keys
     expect(yml).not.toMatch(/secrets:\s*inherit/);
   });
   it("checks the name and the deployment's own marker before restoring, and again before emptying", () => {

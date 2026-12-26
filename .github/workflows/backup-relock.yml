@@ -1,7 +1,8 @@
 name: Re-lock backups with the new passphrase
 
 # Dec 16, 2026 (Heston's choice: "New one, re-lock old copies"). Nobody holds a copy of the old BACKUP_PASSPHRASE, so
-# Heston made a new one, kept in his password manager and pasted as BACKUP_PASSPHRASE_NEW. This re-locks every copy in
+# Heston made a new one, kept in his password manager and pasted as BACKUP_PASSPHRASE_NEW
+# (since Dec 26 in the GitHub environment production-checks, where BACKUP_PASSPHRASE is too). This re-locks every copy in
 # both homes with it, so the whole history opens with the passphrase he holds. Started by hand only, from main.
 #   1. dry_run (default): reports what it would do and uploads ONE proof copy (the newest practice copy, locked with the
 #      new passphrase) to Dropbox /convex/relock-proof. Heston opens it on his Mac with his saved passphrase.
@@ -35,6 +36,7 @@ concurrency:
 jobs:
   relock:
     runs-on: ubuntu-latest
+    environment: production-checks # main only, no approval
     timeout-minutes: 90
     steps:
       - name: Only from main

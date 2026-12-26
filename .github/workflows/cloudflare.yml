@@ -1,8 +1,8 @@
 name: Cloudflare Worker
 
 # Deploys the link-preview Worker (infra/cloudflare) and the forwarding Worker whenever they change, and on demand.
-# (H4, Dec 16: the signing site's Worker serves its own copy of the built files, so Deploy puts it out with each build.) Needs the repo secret
-# CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template, zone wranglerportal.com) and the repo variable
+# (H4, Dec 16: the signing site's Worker serves its own copy of the built files, so Deploy puts it out with each build.) Needs the secret
+# CLOUDFLARE_API_TOKEN, in the environment production-checks ("Edit Cloudflare Workers" template, zone wranglerportal.com) and the repo variable
 # CLOUDFLARE_ACCOUNT_ID. The token never prints; wrangler's output names only the Worker and its route.
 on:
   push:
@@ -16,6 +16,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: production-checks # main only, no approval
     if: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' }}
     steps:
       - uses: actions/checkout@v4

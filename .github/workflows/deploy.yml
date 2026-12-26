@@ -112,8 +112,10 @@ jobs:
           set +e
           npx --yes wrangler@4 --version >/dev/null  # fetch wrangler first, so nothing installs between the DNS release and the deploy
           bash scripts/cf-release-app-cname.sh; r0=$?  # cutover: frees app. for the Worker's custom domain (no-op afterwards)
-          (cd infra/cloudflare-app && npx --yes wrangler@4 deploy); r1=$?
-          (cd infra/cloudflare-sign && npx --yes wrangler@4 deploy); r2=$?
+          # Both carry the same tag (the commit), so the way back can put the two back together: hosting-rollback.yml.
+          tag="${GITHUB_SHA:0:12}"; note="Deploy run $GITHUB_RUN_ID"
+          (cd infra/cloudflare-app && npx --yes wrangler@4 deploy --tag "$tag" --message "$note"); r1=$?
+          (cd infra/cloudflare-sign && npx --yes wrangler@4 deploy --tag "$tag" --message "$note"); r2=$?
           echo "release app CNAME: $r0 · app Worker: $r1 · signing Worker: $r2"
           [ "$r0" = 0 ] && [ "$r1" = 0 ] && [ "$r2" = 0 ]
 
