@@ -3,7 +3,7 @@
 // Cloudflare's runtime, so a small stand-in covers the three things the Workers ask of it; the real thing is checked in
 // the Workers runtime itself (docs/HOSTING.md, H4-T1 to T3).
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 // @ts-expect-error plain JS Worker
 import app, { fallbackPage } from "../infra/cloudflare-app/app-worker.js";
 // @ts-expect-error plain JS Worker
@@ -214,33 +214,22 @@ describe("the wiring", () => {
     for (const k of ["Strict-Transport-Security", "X-Content-Type-Options", "Referrer-Policy: strict-origin-when-cross-origin", "X-Frame-Options: DENY"]) expect(h).toContain(k);
     expect(h.split("\n").filter((l) => /^\S/.test(l) && !l.startsWith("#")).length).toBeLessThan(100);
   });
-  test("Deploy puts the build on Cloudflare after the no-source-map check; a failure turns the run red without stopping Pages; the old workflow no longer deploys the signing Worker", () => {
+  test("Deploy puts the build on both Workers after the no-source-map check, and a failure there fails the run; nothing else is published and no DNS is touched", () => {
     const d = t(".github/workflows/deploy.yml"), c = t(".github/workflows/cloudflare.yml"), sm = t(".github/workflows/smoke.yml");
     expect(d.indexOf("No source map may be published")).toBeLessThan(d.indexOf("Put the build on Cloudflare Workers"));
-    expect(d).toMatch(/id: cf\n[\s\S]*continue-on-error: true/);
-    expect(d).toContain("cd infra/cloudflare-app && npx --yes wrangler@4 deploy");
-    expect(d.indexOf("bash scripts/cf-release-app-cname.sh")).toBeLessThan(d.indexOf("cd infra/cloudflare-app && npx")); // frees app. first
-    const rel = t("scripts/cf-release-app-cname.sh");
-    expect(rel).toContain('select(.content == "heston-cyber.github.io")'); // only the old Pages record, nothing else on app.
-    expect(rel).toContain('type=CNAME&name=app.wranglerportal.com');
-    expect(rel).toContain("{id, type, name, content, proxied, ttl}");
-    expect(rel.indexOf("The Cloudflare token needs Zone > DNS > Edit")).toBeLessThan(rel.indexOf("-X DELETE")); // an unreadable list stops it before any delete // the removed record is logged for the way back
-    expect(d.indexOf("npx --yes wrangler@4 --version")).toBeLessThan(d.indexOf("bash scripts/cf-release-app-cname.sh")); // no install inside the gap
-    expect(d).toContain("cd infra/cloudflare-sign && npx --yes wrangler@4 deploy");
-    expect(d).toMatch(/workers-check:\n {4}needs: build\n {4}if: \$\{\{ needs\.build\.outputs\.workers == 'failure' \}\}/);
-    expect(d).toMatch(/deploy:\n {4}needs: build\n/); // Pages still waits for the build only
-    expect(c).not.toContain("infra/cloudflare-sign");
+    for (const w of ["app", "sign"]) expect(d).toContain(`cd infra/cloudflare-${w} && npx --yes wrangler@4 deploy`);
+    expect(d).toContain('[ "$r1" = 0 ] && [ "$r2" = 0 ]\n');
+    expect(d.trimEnd().endsWith('[ "$r1" = 0 ] && [ "$r2" = 0 ]')).toBe(true); // the step's last word is whether both went up
+    expect(d).not.toMatch(/continue-on-error|pages-artifact|deploy-pages|pages: write|id-token|github-pages|cname|dns/i);
+    expect(d).not.toMatch(/name: Put the build on Cloudflare Workers\n\s+(id|if):/); // never skipped: it's the only place the site goes
+    expect(c).not.toMatch(/infra\/cloudflare(-sign|-app)?[/\n"]/);
+    expect(c).toContain("working-directory: infra/cloudflare-redirects");
     expect(sm).toContain("node scripts/hosting-check.mjs");
   });
-  test("the way back: dispatch only, main only, typed confirmation; removes the Worker's app. domain and re-adds the Pages CNAME; the hosting check covers app.", () => {
-    const w = t(".github/workflows/hosting-way-back.yml"), hc = t("scripts/hosting-check.mjs"), og = t("infra/cloudflare/wrangler.toml");
-    expect(w).toMatch(/on:\n {2}workflow_dispatch:/);
-    expect(w).not.toMatch(/\n {2}push:/);
-    expect(w).toContain("github.ref == 'refs/heads/main' && inputs.confirm == 'way back'");
-    expect(w).toContain("workers/domains?hostname=app.wranglerportal.com");
-    expect(w).toContain('"type":"CNAME","name":"app.wranglerportal.com","content":"heston-cyber.github.io","proxied":true');
+  test("GitHub Pages, its way back and the old link-preview Worker are gone; the hosting check still covers app. and would notice GitHub's answer", () => {
+    for (const f of [".github/workflows/hosting-way-back.yml", "scripts/cf-release-app-cname.sh", "infra/cloudflare/wrangler.toml", "infra/cloudflare/og-worker.js"]) expect(existsSync(f), f).toBe(false);
+    const hc = t("scripts/hosting-check.mjs");
     expect(hc).toContain('"next.wranglerportal.com app.wranglerportal.com"');
     expect(hc).toContain("x-github-request-id");
-    expect(og).toContain('pattern = "app.wranglerportal.com/s/*"'); // kept 7 days: harmless in front of the Worker, and the way back needs it
   });
 });

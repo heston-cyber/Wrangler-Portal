@@ -1,5 +1,5 @@
 // The portal's own host (Hardening H4, Dec 16, 2026): serves the built site from Workers static assets and, for share
-// links, writes the link-preview tags into the page (this is the old og-worker folded in: infra/cloudflare/og-worker.js).
+// links, writes the link-preview tags into the page (convex/og.ts gives them).
 // Runs only for paths with no built file: app pages, share links, and missing files (see wrangler.toml).
 //
 // If anything fails (the assets binding throws, or answers with a server error) the visitor gets a small branded

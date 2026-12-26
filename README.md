@@ -8,7 +8,7 @@ Wrangler Productions' client portal (repo renamed from Wrangler-Review on Oct 28
 
 Wrangler Productions' video review portal: frame-exact notes (single frames, ranges, drawings, voice) that Claude reads and turns into DaVinci Resolve markers.
 
-- Site: GitHub Pages at https://app.wranglerportal.com (was review.wranglerportal.com until Oct 28)
+- Site: Cloudflare Workers at https://app.wranglerportal.com (docs/HOSTING.md; was review.wranglerportal.com until Oct 28)
 - Backend: Convex (`convex/`)
 - Video: Bunny Stream
 - Build plan: `AiOS/Ai (Skills, Docs, Maps)/Wrangler Review Portal Program/Wrangler Review Portal — Build Plan.md` in Heston's vault
