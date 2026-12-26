@@ -11,7 +11,23 @@
 - **Tabs left open across a deploy** (`src/lib/chunkReload.ts`): when a script file of the old build is gone, the tab reloads once (at most once in 10 minutes), then shows the error page if the file is really missing.
 - **Checked from outside** by `scripts/hosting-check.mjs` (Smoke test, after every deploy and every morning): home page and headers, deep link, a built file's cache header, a missing file's 404, a share link's preview tags, the signing site's headers.
 
-## Way back (about a minute)
+## Put an earlier build back (Cloudflare, about a minute)
+Use it when a Deploy broke the site and the fix isn't ready. GitHub › Actions › **Hosting rollback** › Run workflow on `main`:
+- **target**: `live` moves `wrangler-app` (app. and next.) and `wrangler-sign` together, always to the same Deploy. `preview` moves `wrangler-preview` only.
+- **version**: blank goes to the build before the one that's up. Or a commit (7 or more characters), or a Worker version id from an earlier run's log.
+- **confirm**: type `roll back`.
+
+What it does (`scripts/hosting-rollback.mjs`): prints the version it leaves and the one it goes to, moves the Workers, reads them back, and prints what to type to go forward again. If the second Worker refuses, the first is put back, so the two never stay on different builds.
+
+What to know before using it:
+- **It moves the site only.** The Convex backend stays on the newest code, so an old page can call a function that has changed. It's a stopgap until a fix or a revert is merged.
+- **The next Deploy replaces it**, including one that is already waiting for approval. The next preview run does the same on the preview.
+- It can go back to builds Deploy has labelled with their commit (all since this was added), among the 100 newest versions on each Worker.
+- If a Worker's secret changed since that build, Cloudflare refuses (code 10220). The run fails and changes nothing; it is never forced. Use a revert instead.
+- Domains and DNS aren't touched.
+- It is tried on the preview's Worker, never on `next.`, because `next.` and `app.` are the same Worker.
+
+## Way back to GitHub Pages (about a minute)
 - **Without the dashboard (needs Zone › DNS › Edit on the Cloudflare token; without it this workflow fails and only the dashboard way works):** GitHub › Actions › **Hosting way back (app. to GitHub Pages)** › Run workflow on `main`, type `way back`. It removes the Worker's custom domain for `app.` and re-adds `CNAME app → heston-cyber.github.io` (proxied), then waits until `app.` shows GitHub Pages again. Anyone with write access to the repository can run it: Heston, or Claude from a build chat (`gh api -X POST …/actions/workflows/hosting-way-back.yml/dispatches -f ref=main -f 'inputs[confirm]=way back'`).
 - **Then** merge a change that takes `app.` out of `infra/cloudflare-app/wrangler.toml` (a revert of the cutover change), or the next Deploy puts it back on the Worker.
 - **With the dashboard:** Cloudflare › Workers › `wrangler-app` › Domains: remove `app.wranglerportal.com`; DNS: add `CNAME app → heston-cyber.github.io`, proxied.
