@@ -56,7 +56,7 @@ describe("source maps and the upload token", () => {
     expect(read(".github/workflows/deploy.yml")).toMatch(/find dist -name '\*\.map'/);
     expect(read(".github/workflows/preview.yml")).toMatch(/find dist -name '\*\.map'/);
     const d = read(".github/workflows/deploy.yml");
-    expect(d.indexOf("find dist -name '*.map'")).toBeLessThan(d.indexOf("upload-pages-artifact"));
+    expect(d.indexOf("find dist -name '*.map'")).toBeLessThan(d.indexOf("wrangler@4 deploy"));
   });
 });
 

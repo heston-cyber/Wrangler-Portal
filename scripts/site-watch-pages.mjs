@@ -56,8 +56,7 @@ try {
       // "Failed to load resource" lines are judged by the response itself below (they carry no address).
       page.on("console", (m) => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) errs.push(`console: ${m.text()}`); });
       page.on("requestfailed", (r) => errs.push(`request failed: ${new URL(r.url()).pathname} (${r.failure()?.errorText ?? "?"})`));
-      // The live site is served from GitHub, which answers a deep link (/q/…, /p/…) with a 404 status while serving the
-      // app (infra/cloudflare/og-worker.js): the page itself is judged by whether it renders. Any other file or API
+      // The page itself is judged by whether it renders, not by its status. Any other file or API
       // call answering 4xx or 5xx is a problem.
       page.on("response", (r) => {
         const isDoc = r.request().resourceType() === "document" && r.request().frame() === page.mainFrame();

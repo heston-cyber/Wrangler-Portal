@@ -17,10 +17,8 @@ const all = files.flatMap(jobs);
 describe("keys work only from the right branch", () => {
   // Held by an environment, not the repository. "production" and "production-checks" are main only; "preview" is phase2 only.
   const HELD = ["BACKUP_PASSPHRASE", "BACKUP_PASSPHRASE_NEW", "BUNNY_BACKUP_ZONE", "BUNNY_BACKUP_PASSWORD", "BUNNY_BACKUP_HOST", "DROPBOX_REFRESH_TOKEN", "CLOUDFLARE_API_TOKEN", "SENTRY_AUTH_TOKEN"];
-  // The old way back goes with GitHub Pages, before the keys move.
-  const LEAVING = ["hosting-way-back.yml way-back"];
   test("every job that names one runs in the environment that holds it", () => {
-    const using = all.filter(({ j }) => HELD.some((s) => new RegExp(`secrets\\.${s}\\b`).test(j))).filter(({ job }) => !LEAVING.includes(job));
+    const using = all.filter(({ j }) => HELD.some((s) => new RegExp(`secrets\\.${s}\\b`).test(j)));
     expect(Object.fromEntries(using.map(({ job, env }) => [job, env]))).toEqual({
       "backup.yml backup": "production-checks", "backup-check.yml check": "production-checks", "backup-relock.yml relock": "production-checks",
       "restore-drill.yml drill": "production-checks", "cloudflare.yml deploy": "production-checks", "demo.yml demo": "production-checks",

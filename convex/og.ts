@@ -1,7 +1,6 @@
 // C8 (Oct 26): link previews. A share link pasted into iMessage, WhatsApp, Slack or email shows the video's picture
-// (first non-black frame with the Wrangler wordmark), its title and "Wrangler Review". The site itself is static
-// (GitHub Pages), so a small Cloudflare Worker on review.wranglerportal.com/s/* asks here for the tags and slips
-// them into the page's <head> (infra/cloudflare/og-worker.js).
+// (first non-black frame with the Wrangler wordmark), its title and "Wrangler Review". The site itself is static,
+// so its Cloudflare Worker asks here for the tags and slips them into the page's <head> (infra/cloudflare-app/app-worker.js).
 //
 //   GET /og/s/<token>[?v=<videoId>]          → JSON { title, description, image, url, siteName }
 //   GET /og/s/<token>/image.jpg[?v=<videoId>] → the picture itself (proxied, so no signed link leaks into chats)
