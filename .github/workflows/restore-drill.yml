@@ -6,7 +6,8 @@ name: Restore drill
 # file by file. Then the drill backend is emptied, and checked empty, whatever happened.
 #
 # It can't touch live or the preview:
-#  - it only ever holds CONVEX_DRILL_DEPLOY_KEY (never the live or dev key) and runs in no GitHub environment;
+#  - it only ever asks for CONVEX_DRILL_DEPLOY_KEY, never the live or dev key. (H4 part B, Dec 26: it runs in production-checks, main
+#    only, for the passphrase and the two homes' keys. The live key is there too, but a run gets only the secrets it names.)
 #  - the key must name the deployment in CONVEX_DRILL_DEPLOYMENT, which can't be live's or one in
 #    CONVEX_PROTECTED_DEPLOYMENTS;
 #  - that deployment must itself carry RESTORE_DRILL_OK set to its own name (Deploy refuses to ship if live has it);
@@ -42,6 +43,7 @@ concurrency:
 jobs:
   drill:
     runs-on: ubuntu-latest
+    environment: production-checks
     timeout-minutes: 60
     env:
       CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DRILL_DEPLOY_KEY }}

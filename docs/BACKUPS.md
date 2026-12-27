@@ -13,7 +13,7 @@
 - Convex's own dashboard backups still work as before: two at a time on the Starter plan, kept 7 days.
 
 ## Running one by hand
-GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev` (practice) or `prod` (live). For practice copies only, **keep** can be set lower to test the clean-up; live always keeps 12. Also for practice copies only, **session_test** sends the Dropbox copy in 1 MiB pieces, the way a copy over 140 MB goes, so that path is proven long before a live copy is that large; and **fault_test** uses a wrong Dropbox token for that one run, to prove a refused sign-in fails the run with the Bunny copy in place and nothing cleared.
+GitHub › Actions › **Weekly backup to Bunny** › Run workflow. Choose `dev` (practice) or `prod` (live). Run it from `main`: since Dec 26, 2026 the keys work only there, for practice copies too. For practice copies only, **keep** can be set lower to test the clean-up; live always keeps 12. Also for practice copies only, **session_test** sends the Dropbox copy in 1 MiB pieces, the way a copy over 140 MB goes, so that path is proven long before a live copy is that large; and **fault_test** uses a wrong Dropbox token for that one run, to prove a refused sign-in fails the run with the Bunny copy in place and nothing cleared.
 
 ## Setting up Dropbox (once)
 1. dropbox.com/developers/apps › **Create app** › Scoped access › **App folder** › name it `Wrangler Portal Backups`.
@@ -59,7 +59,7 @@ the backup**. Tables with the same count but different records are named as a wa
 as a repo variable makes that a failure too, once the first drills show none). The run's summary page records how long
 decrypting, restoring and exporting took. The drill backend is then emptied and checked empty.
 
-**It can't reach live or the preview.** It holds only the drill backend's key, runs in no GitHub environment, refuses a
+**It can't reach live or the preview.** Of the Convex keys it asks only for the drill backend's, runs only from `main`, refuses a
 key for live or for any deployment in `CONVEX_PROTECTED_DEPLOYMENTS`, needs the deployment to carry `RESTORE_DRILL_OK`
 set to its own name, and stops before restoring if the backend holds any data. Only a backend the run found empty is
 emptied afterwards. Deploy refuses to ship if live ever carries `RESTORE_DRILL_OK`.
@@ -82,7 +82,7 @@ login. It's emptied at the end of the run.
 Nobody held a copy of the first `BACKUP_PASSPHRASE`, so Heston chose a new one he keeps, with every old copy re-locked
 (`.github/workflows/backup-relock.yml`, run by hand from `main`; the work is in `scripts/backup/relock.sh`).
 1. Heston makes a new passphrase in his password manager (32+ random characters), saves it, and adds it in GitHub as a
-   new secret `BACKUP_PASSPHRASE_NEW`. `BACKUP_PASSPHRASE` stays as it is.
+   new secret `BACKUP_PASSPHRASE_NEW` (Settings › Environments › `production-checks`, where `BACKUP_PASSPHRASE` is). `BACKUP_PASSPHRASE` stays as it is.
 2. Run **Re-lock backups with the new passphrase** with *dry run* ticked. It lists every copy in both homes as
    "would re-lock" or "already new", replaces nothing, and uploads one proof copy (the newest practice copy, locked
    with the new passphrase) to Dropbox › Apps › Wrangler Portal Backups › convex › relock-proof.
