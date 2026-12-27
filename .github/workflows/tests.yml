@@ -1,15 +1,22 @@
 name: Tests
 
-# The unit tests, the backend type check and the site build, on every push and pull request.
+# The unit tests, the backend type check and the site build, once for each push to a pull request (H4 part B, Dec 26: a plain push
+# no longer runs them, because the pull request ran them again on the same commit). A branch without a pull request isn't tested
+# until it has one, or this is started by hand. phase2 is tested by Preview.
 # Deploy calls this first (workflow_call), so nothing goes live unless every test passes (Phase 0, Oct 28).
 on:
-  push:
-    branches-ignore: [main]   # main runs it through Deploy, so it isn't run twice
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push to the same pull request stops the older run. A run called by Deploy, Preview or another workflow has a group of its
+# own (its run number), so it is never stopped from here.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || format('tests-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -17,6 +24,32 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }} # the scan below reads the pull request's commits
+      # H4 part B (Dec 26): stops a key from getting into this public repository. It reads the pull request's own commits, also ones a
+      # later commit undid. The log says where, never what. Settings and what to do about a hit: .gitleaks.toml.
+      - name: Scan this pull request for leaked keys
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          VERSION: 8.30.0
+          SHA256: 79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 3 -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  gitleaks.tgz" | sha256sum -c - > /dev/null
+          tar -xzf gitleaks.tgz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          git merge-base "$BASE" "$HEAD" > /dev/null || { echo "::error::Couldn't find this pull request's commits"; exit 1; }
+          echo "commits to scan: $(git rev-list --count "$BASE..$HEAD")"
+          # --remerge-diff: also what a merge commit adds by itself.
+          code=0; "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --no-color --exit-code 42 -f json -r "$RUNNER_TEMP/hits.json" --log-opts="--remerge-diff $BASE..$HEAD" . || code=$?
+          [ "$code" = 0 ] && { echo "no keys found"; exit 0; }
+          [ "$code" = 42 ] || { echo "::error::The scan itself failed ($code)"; exit 1; }
+          jq -r '.[] | "::error::\(.File) line \(.StartLine): looks like a key (\(.RuleID)), in commit \(.Commit[0:12]). See .gitleaks.toml."' "$RUNNER_TEMP/hits.json"
+          exit 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22

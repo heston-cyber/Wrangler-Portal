@@ -1,6 +1,6 @@
 # Headers for files Cloudflare serves straight from the assets (never through the Worker): infra/cloudflare-app.
 # Pages the Worker answers get the same security headers from infra/cloudflare-app/app-worker.js. Workers static assets
-# apply this file to plain files only. (GitHub Pages, which still serves the live site until the cutover, ignores it.)
+# apply this file to plain files only.
 /*
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff

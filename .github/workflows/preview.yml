@@ -25,6 +25,7 @@ jobs:
   preview:
     needs: tests
     runs-on: ubuntu-latest
+    environment: preview # H4 part B (Dec 26): phase2 only, no approval; holds the preview's Cloudflare and Sentry tokens
     timeout-minutes: 20
     env:
       VITE_BUNNY_CDN_HOST: ${{ vars.BUNNY_CDN_HOST }}
@@ -113,7 +114,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: infra/cloudflare-preview
-        run: npx --yes wrangler@4 deploy
+        # The tag (the commit) is how the way back finds a build: hosting-rollback.yml.
+        run: npx --yes wrangler@4 deploy --tag "${GITHUB_SHA:0:12}" --message "Preview run $GITHUB_RUN_ID"
       - name: Check it answers with the password page
         run: |
           sleep 15

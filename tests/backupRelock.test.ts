@@ -253,7 +253,8 @@ describe("R-T1 the workflow and scripts", () => {
     expect(wf).toMatch(/refs\/heads\/main/);
     expect(wf).toMatch(/group: backup\b[^\n]*\n\s+cancel-in-progress: false\n\s+queue: max/);
     expect(wf).toMatch(/if: always\(\)\n\s+run: rm -rf "\$RUNNER_TEMP"\/relock\*/);
-    expect(wf).not.toMatch(/CONVEX_DEPLOY_KEY|environment:/); // never holds a Convex key
+    expect(wf).not.toMatch(/secrets\.CONVEX|secrets:\s*inherit/); // never holds a Convex key
+    expect(wf.match(/^\s+environment: \S+/gm)).toEqual(["    environment: production-checks"]); // main only
   });
   it("passphrases reach openssl only through the environment", () => {
     expect(scripts).toMatch(/-pass env:NEW/);

@@ -1,0 +1,68 @@
+name: Hosting rollback
+
+# H4 part B (Dec 26): puts an earlier build of the site back on Cloudflare in about a minute (scripts/hosting-rollback.mjs).
+# When and how to use it, and what it doesn't do (the backend stays as it is; the next Deploy replaces it): docs/HOSTING.md.
+# Run from GitHub > Actions > this workflow > Run workflow, on main, typing "roll back". Trials go to the preview's Worker only:
+# next. and app. are the same Worker, so there is no trial on next.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "preview, or live (app., next. and sign. together)"
+        required: true
+        default: preview
+        type: choice
+        options: [preview, live]
+      version:
+        description: "Blank = the build before this one. Or a commit, or a Worker version id"
+        required: false
+        default: ""
+        type: string
+      confirm:
+        description: 'Type "roll back"'
+        required: true
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosting-rollback # not Deploy's group: a Deploy waiting for approval would hold this one back
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: production-checks # main only, no approval
+    timeout-minutes: 10
+    steps:
+      - name: Only from main, and only when confirmed
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Runs only from main"; exit 1; }
+          [ "$CONFIRM" = "roll back" ] || { echo "::error::Not confirmed: type roll back"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Put the earlier build back
+        env:
+          TARGET: ${{ inputs.target }}
+          VERSION: ${{ inputs.version }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/hosting-rollback.mjs
+      - name: Check the live site from outside
+        if: ${{ inputs.target == 'live' }}
+        run: |
+          sleep 15
+          node scripts/hosting-check.mjs
+      - name: Check the preview answers
+        if: ${{ inputs.target == 'preview' }}
+        run: |
+          sleep 15
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://preview.wranglerportal.com/)
+          echo "preview.wranglerportal.com answered $code (401 = password page, 503 = no password set yet)"
+          [ "$code" = "401" ] || [ "$code" = "503" ]

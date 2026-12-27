@@ -1,0 +1,54 @@
+# The secret scan's settings (Hardening H4 part B, Dec 26). tests.yml runs gitleaks on every pull request's own commits.
+# gitleaks' own rules, minus the made-up values below. Each is allowed in its own file and by its own text, so a real key in
+# the same file is still caught. Never allow a whole folder. If the scan stops you: a real key is changed where it was made
+# (GitHub keeps every commit, so taking it out of the file isn't enough); a made-up one gets an entry here, with a comment.
+title = "Wrangler Portal"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The component page's sample data: made-up link tokens, written by tests/kitFixtures.test.ts"
+paths = ['''^src/dev/fixtures\.json$''']
+
+[[allowlists]]
+description = "A SHA-256 of a finished test page's folder key (R1, Oct 22), not the key"
+condition = "AND"
+paths = ['''^convex/r1results\.ts$''']
+regexes = ['''^96fafcb8c881cd492226208ad38beee7a3f4cf3877858529bfe245c298492466$''']
+
+[[allowlists]]
+description = "Stand-in ids of a recipe and a LUT, not keys"
+condition = "AND"
+paths = ['''^tests/lookLibrary\.test\.ts$''']
+regexes = ['''^rx-mg2k4abcd1$''']
+
+[[allowlists]]
+description = "Stand-in app secret for Instagram: 0 to f, twice"
+condition = "AND"
+paths = ['''^tests/(?:matrix|publish\.test)\.ts$''']
+regexes = ['''^0123456789abcdef0123456789abcdef$''']
+
+[[allowlists]]
+description = "Names of background functions in a list; one starts with dropbox:, which looks like a Dropbox key"
+condition = "AND"
+paths = ['''^tests/mt2Changes\.test\.ts$''']
+regexes = ['''^patchConnection$''']
+
+[[allowlists]]
+description = "Stand-in Stripe key that error reports must hide"
+condition = "AND"
+paths = ['''^tests/sentryScrub\.test\.ts$''']
+regexes = ['''^sk_test_ABCDEF1234567890$''']
+
+[[allowlists]]
+description = "Stand-in Stripe key that the site watch must hide"
+condition = "AND"
+paths = ['''^tests/siteWatch\.test\.ts$''']
+regexes = ['''^sk_live_ABCDEFGHIJ$''']
+
+[[allowlists]]
+description = "Stand-in unsubscribe key that a person's data copy must leave out"
+condition = "AND"
+paths = ['''^tests/yourData\.test\.ts$''']
+regexes = ['''^UNSUBSCRIBEKEYSECRET42$''']

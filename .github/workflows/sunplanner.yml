@@ -4,6 +4,7 @@ name: Sun Planner map maker
 # plan and to this deploy on Dec 23. It touches nothing else on Cloudflare. After each deploy it makes three areas with a key made
 # for this run alone, which is deleted at the end unless the real one is already there.
 # Same CLOUDFLARE_API_TOKEN as Deploy; it also needs Account › Containers › Edit (added Dec 23).
+# Since Dec 26 the token is in the environment production-checks, so this runs from main only.
 # First deploy: Dec 23, from the branch claude/project-thread-xg5nw5, run 51368905531.
 # Tree shadow fix: Dec 23, from the same branch on Heston's go, run 51380736373.
 on:
@@ -20,6 +21,7 @@ concurrency: sunplanner
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: production-checks
     timeout-minutes: 25
     if: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' }}
     env:

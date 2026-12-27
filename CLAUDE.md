@@ -38,7 +38,7 @@ The plan isn't in this repo. Read it from Heston's vault (`AiOS/Wrangler Portal/
 - **Type check, backend:** `npx tsc --noEmit -p convex`
 - **Type check, site:** `npm run typecheck` (`tsc -p tsconfig.json`)
 - **Site build (type check + build):** `npm run build`
-- CI runs the unit tests, the backend type check and `npm run build` on every push and pull request (`tests.yml`); Deploy runs them again before anything goes live.
+- CI runs the unit tests, the backend type check and `npm run build` on every push to a pull request (`tests.yml`), and scans its commits for leaked keys; Deploy runs the tests again before anything goes live. **A branch with no pull request isn't tested by GitHub, so open the draft pull request early.** phase2 is tested by Preview.
 
 ## Which model for what
 Claude can't switch the main session's model, so **say at the start of each step which model and effort the plan calls for**, and Heston switches it.
