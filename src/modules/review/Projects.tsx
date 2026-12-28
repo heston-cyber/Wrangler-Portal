@@ -241,8 +241,8 @@ export default function Projects({ projectId, embedded }: { projectId?: Id<"proj
   return (
     <>
       {embedded ? <div className="pj-cutsbar">{topRight}</div> : <TopBar right={topRight}>
-        <a {...linkProps("/pre-pro")}>Pre pro</a><Sep />
-        {projectId ? <><a {...linkProps("/projects")}>Projects</a><Sep /><span className="here">{project ? projectLabel(project) : "…"}</span></> : <span className="here">Projects</span>}
+        <a {...linkProps("/review/overview")}>Review</a><Sep />
+        {projectId ? <><a {...linkProps("/review/library")}>All cuts</a><Sep /><span className="here">{project ? projectLabel(project) : "…"}</span></> : <span className="here">All cuts</span>}
       </TopBar>}
 
       <div className="content"

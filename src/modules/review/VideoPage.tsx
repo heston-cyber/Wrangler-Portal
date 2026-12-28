@@ -39,6 +39,7 @@ import { ApproveFinal } from "./ApproveFinal";
 import { useLibrarySettings } from "../../lib/details";
 import { ShareDialog } from "./Share";
 import { useShareArgs, useViewer } from "../../lib/viewer";
+import { cameFrom } from "../../lib/trail";
 import { canStreamToDisk, saveCut, savedText } from "../../lib/download";
 import { makePoster } from "./player/poster";
 import { useWatchBeat } from "./player/useWatchBeat";
@@ -59,6 +60,9 @@ function originalLabel(d: { bytes: number | null; copy: number | null }) {
   return b > 0 ? `Original (${b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`})` : "Original";
 }
 
+/** C-201 (Heston, Dec 28): a cut sits under Review. The top bar shows the path you clicked instead when there is one. */
+const CUT_PLACE = <><a {...linkProps("/review/overview")}>Review</a><Sep /><a {...linkProps("/review/library")}>All cuts</a><Sep /></>;
+
 export default function VideoPage({ videoId, versionNumber, noteId }: { videoId: Id<"videos">; versionNumber: number | null; noteId: string | null }) {
   const viewer = useViewer();
   const shareArgs = useShareArgs();
@@ -69,12 +73,12 @@ export default function VideoPage({ videoId, versionNumber, noteId }: { videoId:
     if (viewer.can === "owner") void markOpened({ videoId }).catch(() => {});
     else if (viewer.share) void touch({ token: viewer.share.token, passcode: viewer.share.passcode, kind: "viewed", videoId, guestName: viewer.share.guestName, guestKey: viewer.share.guestKey }).catch(() => {});
   }, [videoId, markOpened, touch, viewer.can, viewer.share]);
-  if (data === undefined) return <><TopBar><span className="secondary">Loading…</span></TopBar><div className="content" /></>;
+  if (data === undefined) return <><TopBar>{viewer.can === "owner" ? CUT_PLACE : <span className="secondary">Loading…</span>}</TopBar><div className="content" /></>;
   if (data === null) {
     return (
       <>
-        <TopBar><a {...linkProps(viewer.home)}>Home</a></TopBar>
-        <div className="wp-page"><EmptyState icon="video" title="This video doesn't exist any more." actions={<ButtonLink to={viewer.can === "owner" ? "/projects" : viewer.home}>{viewer.can === "owner" ? "All projects" : "Back"}</ButtonLink>} /></div>
+        <TopBar>{viewer.can === "owner" ? CUT_PLACE : <a {...linkProps(viewer.home)}>Home</a>}</TopBar>
+        <div className="wp-page"><EmptyState icon="video" title="This video doesn't exist any more." actions={<ButtonLink to={viewer.can === "owner" ? "/review/library" : viewer.home}>{viewer.can === "owner" ? "All cuts" : "Back"}</ButtonLink>} /></div>
       </>
     );
   }
@@ -669,7 +673,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   const deleteCut = async () => {
     const ok = await confirmDel({ title: `Delete ${data.title}?`, body: `Its ${data.versions.length === 1 ? "version" : `${data.versions.length} versions`} and notes are deleted, with their drawings, recordings and transcripts. Files in Dropbox aren't touched.${inDelivery.length ? ` ${deliveryWarning(inDelivery)}` : ""} This can't be undone.`, yes: "Delete video" });
     if (!ok) return;
-    const back = data.project ? `/projects/${data.project._id}` : "/review";
+    const back = cameFrom() ?? (data.project ? `/projects/${data.project._id}` : "/review");
     try { await deleteVideo({ videoId: data._id }); navigate(back); } catch (e) { showToast(errText(e)); }
   };
   // Download (C3; full resolution since D152): the render itself, or the master from Dropbox, when the share allows it
@@ -813,7 +817,9 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
   // Nov 2 (Heston): "Reveal in Finder": this version's render in Dropbox (else its project's folder), the project's
   // folder, or the Wrangler Review folder for Projects. It copies the path for Finder's ⌘⇧G (lib/finder.ts).
   const versionPath = (version as { dropboxPath?: string | null } | null)?.dropboxPath ?? data.projectFolder ?? null;
-  const revealMenu = (e: React.MouseEvent, inApp: string | null, what: string) => openCtx(e, <MenuItem icon={<Icon name="folder" size={16} />} onSelect={() => void revealInFinder(inApp, showToast, what)}>Reveal in Finder</MenuItem>, "Reveal in Finder");
+  // C-201: the crumbs are the path you clicked now, so all three are on the video's name.
+  const revealRow = (label: string, inApp: string | null, what: string) => <MenuItem icon={<Icon name="folder" size={16} />} onSelect={() => void revealInFinder(inApp, showToast, what)}>{label}</MenuItem>;
+  const revealMenu = (e: React.MouseEvent) => openCtx(e, <>{revealRow("Reveal in Finder", versionPath, "this video")}{data.project && data.projectFolder && revealRow("Reveal the project's folder", data.projectFolder, "this project's folder")}{revealRow("Reveal the Wrangler Review folder", "/", "the Wrangler Review folder")}</>, "Reveal in Finder");
   return (
     <div className={`review${fs ? " fs" : ""}${typing && narrow ? " typing" : ""}`} ref={rootRef}>
       <TopBar right={
@@ -835,14 +841,10 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
           {!noNotes && <button className={`icon-btn md hide-sm${panel ? " on" : ""}`} onClick={openPanel} aria-label={panel ? "Hide panel" : "Show panel"} title={panel ? "Hide panel" : "Show panel"}><Icon name="panel-right" size={16} /></button>}
         </>
       }>
-        <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps(viewer.home)} aria-label="Home" style={{ display: "flex" }}><BrandImg name="wordmark" className="logo" alt={viewer.from ?? "Home"} logo={viewer.logo} /></a>
-        <Sep /></span>
-        {owner && <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps("/projects")} onContextMenu={(e) => revealMenu(e, "/", "the Wrangler Review folder")}>Projects</a><Sep /></span>}
-        {data.project && (owner
-          ? <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps(`/projects/${data.project._id}`)} onContextMenu={(e) => revealMenu(e, data.projectFolder, "this project's folder")}>{projectLabel(data.project)}</a><Sep /></span>
-          : <span className="hide-sm" style={{ display: "contents" }}><a {...linkProps(viewer.home)}>{projectLabel(data.project)}</a><Sep /></span>)}
+        <a {...linkProps(viewer.home)} aria-label="Home" className="hide-sm" style={{ display: "flex" }}><BrandImg name="wordmark" className="logo" alt={viewer.from ?? "Home"} logo={viewer.logo} /></a><Sep />
+        {owner ? CUT_PLACE : data.project && <><a className="hide-sm" {...linkProps(viewer.home)}>{projectLabel(data.project)}</a><Sep /></>}
         {REGISTER_ON && data.number && <span className="chip num mono hide-sm" title="Register number">{String(data.number).padStart(5, "0")}</span>}
-        <span className="here" onContextMenu={owner ? (e) => revealMenu(e, versionPath, "this video") : undefined}>{data.title}</span>
+        <span className="here" onContextMenu={owner ? revealMenu : undefined}>{data.title}</span>
         <FinalBadge final={data.final} />
         {owner && verApprovals.length > 0 && <span className="wp-status success hide-sm" title={verApprovals.map((a) => `${a.name} · ${new Date(a.at).toLocaleString()}`).join("\n")}>Approved by {verApprovals.map((a) => a.name).join(", ")} · v{version!.number}</span>}
         {myApproval && <span className="wp-status success hide-sm" title={new Date(myApproval.at).toLocaleString()}>Approved by you · {new Date(myApproval.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
@@ -874,6 +876,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
                   ))}
                 </MenuSub>
               ),
+              project: data.project && <MenuItem icon={<Icon name="folder" size={16} />} onSelect={() => navigate(`/projects/${data.project!._id}`)}>Open {projectLabel(data.project)}</MenuItem>, // C-201: its crumb used to be the way there
               link: <MenuItem icon={<Icon name="link" size={16} />} onSelect={() => void copyText(`${window.location.origin}/v/${data._id}`, showToast, "Link copied")}>Copy link</MenuItem>,
               deliver: delivered?.canAdd && data.project && data.versions.length > 0 && <MenuItem icon={<Icon name="package" size={16} />} onSelect={() => setDeliver({ number: version?.number ?? null })}>Add to Delivery…</MenuItem>,
               reg: REGISTER_ON && !data.number && <MenuItem icon={<Icon name="list-ordered" size={16} />} onSelect={() => setDialog("register")}>Add to the register…</MenuItem>,
@@ -894,7 +897,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               {Array.isArray(downloads) ? <MenuSub icon={<Icon name="download" size={16} />} label="Download">{downloads}</MenuSub> : downloads}
               {row.final}{row.deliver}
               <MenuSep />
-              <MenuSub icon={<Icon name="folder" size={16} />} label="Name and place">{row.rename}{row.move}{row.reg}</MenuSub>
+              <MenuSub icon={<Icon name="folder" size={16} />} label="Name and place">{row.rename}{row.project}{row.move}{row.reg}</MenuSub>
               <MenuSub icon={<Icon name="clapper" size={16} />} label="For the edit">{row.name}{row.tc}{row.finder}{row.edl}</MenuSub>
               <MenuSep />
               {row.keys}{row.dele}
@@ -902,7 +905,7 @@ function ReviewView({ data, version, noteId }: { data: VideoData; version: Versi
               {row.share}{row.up}
               {/* Dec 9 (Heston): the owner downloads from the video's page too, at the same choices a client gets. */}
               {downloads}
-              {row.rename}{row.move}{row.link}{row.deliver}{row.reg}{row.final}{row.name}{row.tc}{row.finder}
+              {row.rename}{row.project}{row.move}{row.link}{row.deliver}{row.reg}{row.final}{row.name}{row.tc}{row.finder}
               <MenuSep />
               {row.edl}{row.keys}
               <MenuSep />

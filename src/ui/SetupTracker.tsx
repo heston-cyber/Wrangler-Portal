@@ -92,7 +92,7 @@ function Todo({ s, first, vendor, close }: { s: TrackStep; first: boolean; vendo
   const me = useQuery(api.users.me), which = useTrackBiz(vendor), skip = useMutation(api.setupTrack.skip);
   const here = openOnMac(s.key, me), link = linkProps(s.to);
   return (
-    <li className={`sut-row${first ? " first" : ""}`}>
+    <li className={`sut-row${first ? " first" : ""}`} data-trail-start>
       <span className="sut-dot" aria-hidden />
       <a href={s.to} onClick={(e) => { if (here) { e.preventDefault(); here(); } else link.onClick(e); if (e.defaultPrevented) close(); }}>
         <span className="t">{s.title}</span>{first && s.sub && <span className="s">{s.sub}</span>}
