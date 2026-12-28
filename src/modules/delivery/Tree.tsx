@@ -94,7 +94,7 @@ export function Tree({ rows, added, canAddClients, projectId, folder, area, onNe
     );
   };
   return (
-    <nav className="dv-tree" aria-label="Delivery folders">
+    <nav className="dv-tree" data-trail-start aria-label="Delivery folders">
       <div className="th"><Icon name="package" size={16} /><b>Deliveries</b><span className="sp" /><IconButton icon="chevron-left" label="Close the folder menu" iconSize={16} className="sm" bare onClick={onClose} /></div>
       <label className="tf"><Icon name="search" size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a folder" aria-label="Find a client, project or folder" />{q && <button type="button" aria-label="Clear" onClick={() => setQ("")}><Icon name="close" size={14} /></button>}</label>
       <div className="tb" role="tree" aria-label="Clients, projects and one-offs">{AREAS.map(([a]) => top(a))}</div>
