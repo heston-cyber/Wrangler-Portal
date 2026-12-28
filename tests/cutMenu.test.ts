@@ -24,7 +24,7 @@ describe("M6 cut page menu", () => {
     const del = src.slice(src.indexOf("const deleteCut = async"), src.indexOf("const deleteCut = async") + 700);
     expect(del.indexOf("await confirmDel(")).toBeLessThan(del.indexOf("await deleteVideo("));
     expect(del).toContain("if (!ok) return;");
-    expect(del).toContain('const back = data.project ? `/projects/${data.project._id}` : "/review";');
+    expect(del).toContain('const back = cameFrom() ?? (data.project ? `/projects/${data.project._id}` : "/review");');
     expect(src).toContain('{dialog === "share" && <ShareDialog target={{ kind: "video", videoId: data._id }}');
     const share = readFileSync("src/modules/review/Share.tsx", "utf8");
     for (const f of ["api.shares.forTarget", "api.shares.create", "api.shares.setOff", "api.shares.update", "api.shares.remove"]) expect(share).toContain(f);

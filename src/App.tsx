@@ -1,4 +1,5 @@
 import { setSentryUser } from "./lib/sentry";
+import { clearTrail } from "./lib/trail"; // the breadcrumb's names too
 import { clearFinished } from "./lib/downloads"; // signed out: finished file names don't wait for the next person at this Mac
 import { useDeviceCheckIn } from "./modules/security/Security";
 import { NotificationsPage, useAlertsHere } from "./modules/bell/Bell";
@@ -225,7 +226,7 @@ export const DEMO_LINK = /^\/(?:s\/[^/]+(?:\/v\/[^/]+)?|(?:i|sub|q|p|b|dl|cd|kit
 
 export default function App() {
   const { isLoading, isAuthenticated } = useConvexAuth(), setting = useSettingUp();
-  useEffect(() => { if (!isLoading && !isAuthenticated) { setSentryUser(null); clearUnread(); clearFinished(); } }, [isLoading, isAuthenticated]); // cleared on sign-out
+  useEffect(() => { if (!isLoading && !isAuthenticated) { setSentryUser(null); clearUnread(); clearFinished(); clearTrail(); } }, [isLoading, isAuthenticated]); // cleared on sign-out
   const { path, search } = useLocation();
   if (/^(www\.)?wranglerportal\.com$/i.test(location.hostname)) return <HoldingPage />;
   if (Kit && path.startsWith("/__kit")) return <Suspense fallback={<Loading />}><Kit /></Suspense>;

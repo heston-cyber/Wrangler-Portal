@@ -22,7 +22,7 @@ export function BellButton({ phone }: { phone?: boolean }) {
   const label = n ? `Notifications, ${n} unread` : "Notifications";
   return (
     <span className="bell-wrap" ref={wrap}>
-      <IconButton icon="bell" label={label} iconSize={20} on={open || undefined} onClick={() => (phone ? navigate("/notifications") : setOpen((o) => !o))} />
+      <IconButton icon="bell" label={label} iconSize={20} on={open || undefined} onClick={() => (phone ? navigate("/notifications", { start: true }) : setOpen((o) => !o))} />
       {n > 0 && <span className="bell-badge" aria-hidden>{n > 9 ? "9+" : n}</span>}
       {open && !phone && createPortal(<BellPanel anchor={wrap} onClose={() => setOpen(false)} />, document.body)}
     </span>
@@ -49,7 +49,7 @@ function BellPanel({ anchor, onClose }: { anchor: React.RefObject<HTMLSpanElemen
   const [group, setGroup] = useState<(typeof GROUPS)[number]["key"]>("all");
   const d = useQuery(api.bell.feed, { ...(group === "all" ? {} : { kinds: PANEL_GROUPS[group] }), limit: 30 });
   const markAll = useMutation(api.bell.markAllRead);
-  const openRow = useOpenRow();
+  const openRow = useOpenRow(true);
   const ref = useRef<HTMLDivElement>(null);
   // R4 (Dec 14): the listeners stay put while the page re-renders. On Canvas, Escape re-rendered the page first, and a
   // listener taken off and put back mid-event never hears that key, so the panel stayed open.
@@ -66,7 +66,7 @@ function BellPanel({ anchor, onClose }: { anchor: React.RefObject<HTMLSpanElemen
   useEffect(() => { const f = () => setSize((x) => x + 1); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const rows = (d?.rows ?? []) as Row[];
   return (
-    <div ref={ref} className="bell-panel" role="dialog" aria-label="Notifications" style={panelPlace(anchor.current)}>
+    <div ref={ref} className="bell-panel" data-trail-start role="dialog" aria-label="Notifications" style={panelPlace(anchor.current)}>
       <div className="bell-head">
         <h2 className="headline">Notifications</h2>
         {!!d?.unread && <button type="button" className="bell-link" onClick={() => void markAll({})}>Mark all read</button>}

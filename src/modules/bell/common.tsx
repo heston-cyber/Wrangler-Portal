@@ -18,12 +18,13 @@ export function dayHead(t: number) {
 }
 export const NEW = <StatusChip tone="accent">New</StatusChip>;
 
-export function useOpenRow() {
+/** `start`: from the bell itself, so the page's breadcrumb starts again (C-201). */
+export function useOpenRow(start = false) {
   const markRead = useMutation(api.bell.markRead);
   return (r: Row, after?: () => void) => {
     if (r.unread) void markRead({ itemId: r._id as never }).catch(() => {});
     after?.();
-    if (r.link) navigate(r.link);
+    if (r.link) navigate(r.link, { start });
   };
 }
 

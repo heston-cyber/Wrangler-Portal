@@ -10,10 +10,10 @@ const src = readFileSync("src/shell/Shell.tsx", "utf8");
 describe("M8 profile menu and logo", () => {
   it("PM1 rows", () => {
     const m = src.slice(src.indexOf('<Menu side="top" label="Account"'), src.indexOf("</Menu>", src.indexOf('<Menu side="top" label="Account"')));
-    const rows = [...m.matchAll(/navigate\("(\/settings[^"]*)"\)\}>([^<]+)</g)].map((x) => [x[2], x[1]]);
+    const rows = [...m.matchAll(/(?:navigate|jump)\("(\/settings[^"]*)"\)\}>([^<]+)</g)].map((x) => [x[2], x[1]]);
     expect(rows.slice(0, 4)).toEqual([["Account", "/settings/account"], ["Business", "/settings/business"], ["Preferences", "/settings/appearance"], ["More settings", "/settings"]]);
     expect(m).toContain("(!acctPerms.team || acctPerms.perms.settings) && <MenuItem icon={<Icon name=\"briefcase\"");
-    expect(m).toContain(': <MenuItem icon={<Icon name="settings" size={20} />} onSelect={() => navigate("/settings")}>Settings</MenuItem>}');
+    expect(m).toContain(': <MenuItem icon={<Icon name="settings" size={20} />} onSelect={() => jump("/settings")}>Settings</MenuItem>}');
     expect(m.indexOf("Sign out")).toBeGreaterThan(m.indexOf("More settings"));
   });
   it("PM2 logo", () => {
