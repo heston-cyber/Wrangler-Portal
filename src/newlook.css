@@ -672,8 +672,11 @@ textarea.input { height: auto; }
   .topsearch { container-type: inline-size; }
   @container (max-width: 150px) { .topsearch > span:not(.wp-icon), .topsearch > kbd { display: none; } }
   .wp-shell:not(.overlay) .main > .topbar { container: topbar / inline-size; }
-  .topbar:has(.right > :nth-child(5)) .crumbs > :not(:last-child) { display: none; }
-  @container topbar (max-width: 1100px) { .topbar:has(.right > :nth-child(3)) .crumbs > :not(:last-child) { display: none; } }
+  /* C-201: the crumbs fold into one "…" that lists them, so the way back is still there */
+  .wp-shell:not(.overlay) .topbar:has(.right > :nth-child(5)) .crumbs > :is(.cstep, .crumb-menu, .crumb-more.mid), .wp-shell:not(.overlay) .topbar:has(.right > :nth-child(5)) .crumbs > :is(.cstep, .crumb-menu, .crumb-more.mid) + .sep { display: none; } .wp-shell:not(.overlay) .topbar:has(.right > :nth-child(5)) .crumbs > .crumb-more.all, .wp-shell:not(.overlay) .topbar:has(.right > :nth-child(5)) .crumbs > .crumb-more.all + .sep { display: inline-flex; }
+  @container topbar (max-width: 1100px) { .topbar:has(.right > :nth-child(3)) .crumbs > :is(.cstep, .crumb-menu, .crumb-more.mid), .topbar:has(.right > :nth-child(3)) .crumbs > :is(.cstep, .crumb-menu, .crumb-more.mid) + .sep { display: none; } .topbar:has(.right > :nth-child(3)) .crumbs > .crumb-more.all, .topbar:has(.right > :nth-child(3)) .crumbs > .crumb-more.all + .sep { display: inline-flex; } }
+  .wp-shell.overlay .topbar { container: worktop / inline-size; }
+  @container worktop (max-width: 1200px) { .wp-shell.overlay .crumbs > :is(.cstep, .crumb-menu, .crumb-more.mid), .wp-shell.overlay .crumbs > :is(.cstep, .crumb-menu, .crumb-more.mid) + .sep { display: none; } .wp-shell.overlay .crumbs > .crumb-more.all, .wp-shell.overlay .crumbs > .crumb-more.all + .sep { display: inline-flex; } }
 }
 .cv-menu .danger, .menu .danger, .mitem.danger, .wk-menu .danger { color: var(--text-danger); }
 
@@ -2110,3 +2113,15 @@ a.nt-fact { text-decoration: none; }
   .lut-lut { flex-wrap: wrap; } .lut-lut .t { flex-basis: 45%; } .lut-made { order: 5; width: 100%; } .lut-made .input { flex: 1; width: auto; }
 }
 @media (max-width: 820px) { .lut-head h1 { display: none; } } /* the phone's own bar says it */
+
+/* ---- C-201 (Dec 28): the crumbs are the path you clicked; a long one folds behind "…" ---- */
+.crumbs > .cstep { flex: 0 1 auto; min-width: 3em; max-width: 240px; }
+.crumbs > .cstep:nth-child(1 of .cstep) { flex-shrink: 0; } /* the menu's own name stays whole; the page's name, which the page shows too, gives way first */
+@media (min-width: 821px) { .wp-shell:not(.overlay) .crumbs:has(> .cstep) > .here { flex: 0 6 auto; min-width: 5em; } }
+.crumbs .crumb-more { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 24px; margin: 0 -4px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); font: inherit; cursor: pointer; }
+.crumbs .crumb-more:hover, .crumbs .crumb-more[aria-expanded="true"] { color: var(--text-primary); background: var(--surface-block-hover); }
+.crumbs > .crumb-more.all, .crumbs > .crumb-more.all + .sep { display: none; }
+@media (max-width: 820px) {
+  .crumbs > :is(.cstep, .hide-sm) + .sep, .wp-shell.overlay .crumbs > .cstep, .crumbs > .crumb-more.mid, .crumbs > .crumb-more.mid + .sep { display: none; }
+  .wp-shell.overlay .crumbs > .crumb-more.all, .wp-shell.overlay .crumbs > .crumb-more.all + .sep { display: inline-flex; } /* the phone's review page: the way back is in the "…" */
+}

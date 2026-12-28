@@ -44,7 +44,7 @@ export function useWalkThrough(vendor: boolean) {
     went.current = at;
     if (!walk) return;
     void walked(which).catch(() => undefined);
-    if (/^\/(dashboard\/?)?$/.test(path) && !location.search) navigate(walk);
+    if (/^\/(dashboard\/?)?$/.test(path) && !location.search) navigate(walk, { start: true });
   }, [walk, at]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each business they open
 }
 

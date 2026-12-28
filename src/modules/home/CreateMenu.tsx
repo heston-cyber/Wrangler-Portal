@@ -74,7 +74,7 @@ export function useCreate(list: Item[] = CREATE_ITEMS) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [toast, show] = useToast();
   const items = loading ? [] : createAllowed(list, perms, team);
-  const pick = (i: Item) => { if (i.to) navigate(i.to); else if (i.dialog) setDialog(i.dialog); };
+  const pick = (i: Item) => { if (i.to) navigate(i.to, { start: true }); else if (i.dialog) setDialog(i.dialog); };
   const node = (
     <>
       <Suspense fallback={null}>

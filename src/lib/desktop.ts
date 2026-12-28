@@ -93,7 +93,7 @@ export function useDesktopBridge(me: Me) {
   }, [!!d, me?.id, me?.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Navigation from the app (a tapped alert, the menu): this site's own pages only.
-  useEffect(() => { d?.onNavigate((p) => { const to = safeAppPath(p); if (to === p) navigate(to); }); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { d?.onNavigate((p) => { const to = safeAppPath(p); if (to === p) navigate(to, { start: true }); }); }, [!!d]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The app icon's number: the bell for the owner and team, the Inbox for a client, 0 signed out.
   const n = !me ? 0 : back ? bellUnread : client ? inboxUnread : 0;
