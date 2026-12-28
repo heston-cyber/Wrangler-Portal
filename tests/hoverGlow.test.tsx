@@ -151,6 +151,12 @@ describe("the highlight fits where it stands (C-198, Dec 28: Heston, \"the hover
     lay(`<div id="list" style="overflow-y:auto"><a id="a" href="/x">Row</a></div>`, [["#list", 0, 100, 300, 200], ["#a", 0, 20, 300, 40]]);
     expect(glowShape(document.querySelector("#a") as HTMLElement)).toBeNull();
   });
+  it("G12 a row half under a bar that stays put is lit only below it", () => {
+    const from = document.elementFromPoint;
+    lay(`<div id="bar" style="position:sticky"><i id="in">Sort</i></div><a id="a" href="/x" style="padding:8px">Row</a>`, [["#bar", 0, 0, 300, 50], ["#a", 0, 30, 300, 40]]);
+    document.elementFromPoint = (_x, y) => document.querySelector(y < 50 ? "#in" : "#a");
+    try { const g = glowShape(document.querySelector("#a") as HTMLElement)!; expect([g.top, g.height]).toEqual([50, 20]); } finally { document.elementFromPoint = from; }
+  });
 });
 
 describe("right-click on the Dashboard", () => {

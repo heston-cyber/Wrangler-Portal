@@ -87,6 +87,12 @@ function shownIn(el: HTMLElement): Box | null | undefined {
   return b.width && b.height ? b : null;
 }
 
+/** The bar that stays put over this point (a sticky row of controls, a floating bar), when it isn't what holds `el`. */
+function barOver(el: HTMLElement, x: number, y: number): Box | null {
+  for (let at = document.elementFromPoint?.(x, y) ?? null; at && !at.contains(el) && !el.contains(at); at = at.parentElement) if (/sticky|fixed/.test(getComputedStyle(at).position)) return at.getBoundingClientRect();
+  return null;
+}
+
 /** The highlight for something: its place, its size and its four corners. Null when it's scrolled out of sight. */
 export function glowShape(el: HTMLElement, view = { w: 1280, h: 800 }): (Box & { corners: string }) | null {
   // A switch is a see-through checkbox over the track people see.
@@ -148,6 +154,14 @@ export function glowShape(el: HTMLElement, view = { w: 1280, h: 800 }): (Box & {
     }
     if (as.position === "fixed") break;
     if (as.position === "absolute") free = true;
+  }
+
+  // Nor what's gone under a bar that stays put.
+  const mid = box.left + box.width / 2, over = barOver(el, mid, box.top + 1), under = barOver(el, mid, box.top + box.height - 1);
+  if (over || under) {
+    const t = over ? Math.max(box.top, over.top + over.height) : box.top, b = under ? Math.min(box.top + box.height, under.top) : box.top + box.height;
+    if (b - t < 4) return null;
+    box = { ...box, top: t, height: b - t };
   }
 
   if (!corners || /^0(px|%)?$/.test(corners)) {
