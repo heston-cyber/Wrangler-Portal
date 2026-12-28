@@ -46,12 +46,12 @@ export const KIND_ICON: Record<Kind, IconName> = { video: "video", photo: "image
 
 /** A file's picture on a card: the small one made for it; for a photo without one yet, the photo itself once it's on
  *  screen; else an icon of what it is. */
-export function Pic({ file, big }: { file: Pick<GFile, "_id" | "name" | "thumb" | "media">; big?: boolean }) {
+export function Pic({ file, big, small: only }: { file: Pick<GFile, "_id" | "name" | "thumb" | "media">; big?: boolean; /** never fetch the whole photo for this one */ small?: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(false);
   const [bad, setBad] = useState<string | null>(null);
   const small = file.thumb && file.thumb !== bad ? file.thumb : null;
-  const ask = !small && file.media === "photo" && seen;
+  const ask = !small && !only && file.media === "photo" && seen;
   const { url } = useView(file._id, undefined, ask);
   const src = small ?? (url && url !== bad ? url : null);
   useEffect(() => {

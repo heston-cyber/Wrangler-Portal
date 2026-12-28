@@ -111,16 +111,25 @@ html.in-app .dv-shell { margin-top: 0 !important; }
 .dv-folder .t { min-width: 0; display: grid; gap: 1px; }
 .dv-folder .t b { font: 600 15px/21px var(--font-body); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dv-folder .s, .dv-file .s { font-size: 13px; line-height: 18px; color: var(--text-secondary); }
-/* the folder: a back, a picture from inside it standing up, a front */
-.dv-folder .shape { position: relative; flex: 0 0 62px; width: 62px; height: 52px; --f: #d9d5ca; --fb: #bfbaad; }
-:root[data-theme="dark"] .dv-folder .shape { --f: #5a5853; --fb: #45433f; }
-.dv-folder .shape .back { position: absolute; inset: 6px 0 0; border-radius: 5px 7px 7px; background: var(--fb); }
-.dv-folder .shape .back::before { content: ""; position: absolute; left: 0; top: -6px; width: 26px; height: 12px; border-radius: 5px 6px 0 0; background: inherit; }
-.dv-folder .shape .peek { position: absolute; left: 7px; right: 7px; top: 3px; bottom: 14px; border-radius: 3px; overflow: hidden; transition: transform .22s cubic-bezier(.2, .8, .3, 1); box-shadow: 0 1px 3px rgba(0, 0, 0, .22); }
-.dv-folder .shape .front { position: absolute; left: 0; right: 0; bottom: 0; height: 21px; border-radius: 4px 4px 7px 7px; background: var(--f); }
-.dv-folder:hover .peek { transform: translateY(-5px); }
+/* the folder (C-199): a back, up to three pictures from inside it, and a front of frosted card they stand behind. With the
+   mouse on it they fan out; on a touch screen they're always a little fanned. --s: how far apart, 0 to 1 */
+.dv-folder .shape { position: relative; flex: 0 0 66px; width: 66px; height: 54px; --f: #d9d5ca; --fb: #bfbaad; --rim: var(--surface-card); --s: .45; }
+:root[data-theme="dark"] .dv-folder .shape { --f: #64615b; --fb: #45433f; --rim: #8b8881; }
+.dv-folder .shape .back { position: absolute; inset: 6px 0 0; border-radius: 5px 8px 8px; background: var(--fb); }
+.dv-folder .shape .back::before { content: ""; position: absolute; left: 0; top: -6px; width: 27px; height: 12px; border-radius: 6px 6px 0 0; background: inherit; }
+.dv-folder .peeks { position: absolute; inset: 0; }
+.dv-folder .peek { position: absolute; left: 50%; top: 9px; width: 44px; height: 32px; margin-left: -22px; border-radius: 5px; overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 1px var(--rim), 0 1px 4px 1px rgba(0, 0, 0, .28); transform: translate(calc(var(--x, 0) * var(--s) * 1px), calc(var(--y, -8) * var(--s) * 1px)) rotate(calc(var(--r, 0) * var(--s) * 1deg)); transition: transform .26s cubic-bezier(.2, .8, .3, 1); }
+.dv-folder .peek:nth-child(1) { z-index: 3; }
+.dv-folder .peek:nth-child(2) { z-index: 2; --x: -15; --y: -9; --r: -15; }
+.dv-folder .peek:nth-child(3) { z-index: 1; --x: 15; --y: -9; --r: 15; }
+.dv-folder .n3 .peek:nth-child(1) { --y: -13; }
+.dv-folder .n2 .peek:nth-child(1) { --x: 9; --y: -7; --r: 8; } .dv-folder .n2 .peek:nth-child(2) { --x: -11; --y: -10; --r: -11; }
+.dv-folder .shape .front { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; height: 28px; border-radius: 5px 5px 8px 8px; background: color-mix(in srgb, var(--f) 82%, transparent); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); transform-origin: 50% 100%; transition: transform .26s cubic-bezier(.2, .8, .3, 1); }
+.dv-folder:hover .shape, .dv-folder:has(.hit:focus-visible) .shape { --s: 1; }
+.dv-folder:hover .shape:has(.peek) .front, .dv-folder:has(.hit:focus-visible) .shape:has(.peek) .front { transform: perspective(160px) rotateX(-14deg); }
 .dv-folder .peek .dv-pic img { object-fit: cover; }
-.dv-folder .peek .dv-pic .none { background: var(--surface-card); }
+.dv-folder .peek .dv-pic .none { background: var(--surface-block); align-content: start; padding-top: 3px; }
+@media (hover: none) { .dv-folder .shape { --s: .6; } .dv-folder:hover .shape { --s: .6; } }
 
 .dv-files.as-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, calc(50% - 6px)), 1fr)); gap: 12px; }
 .dv-files.as-grid.z-s { grid-template-columns: repeat(auto-fill, minmax(min(140px, calc(33.33% - 6px)), 1fr)); gap: 8px; }
@@ -147,31 +156,51 @@ html.in-app .dv-shell { margin-top: 0 !important; }
 .dv-files.z-s .t { padding: 7px 9px 8px; } .dv-files.z-s .t b { font-size: 13px; }
 .dv-files.z-s .play { transform: scale(.7); }
 
-:is(.dv-file, .dv-folder) :is(.tick, .more) { position: absolute; z-index: 2; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border-radius: 7px; cursor: pointer; opacity: 0; transition: opacity .12s; }
+:is(.dv-file, .dv-folder, .dv-row) :is(.tick, .more) { position: absolute; z-index: 2; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border-radius: 7px; cursor: pointer; opacity: 0; transition: opacity .12s; }
 .dv-file .tick { left: 9px; top: 9px; } .dv-file .more { right: 9px; top: 9px; }
-.dv-folder .more { right: 10px; top: 50%; margin-top: -13px; }
-.dv-folder .tick { left: 8px; top: 8px; }
-:is(.dv-file, .dv-folder) .tick { border: 1.5px solid #fff; background: rgba(0, 0, 0, .42); color: #fff; }
-:is(.dv-file, .dv-folder) .tick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
+.dv-folder .more { right: 10px; top: calc(50% - 30px); }
+.dv-folder .tick { right: 10px; top: calc(50% + 4px); } .dv-page:has(.dv-picked) .dv-folder .tick { top: calc(50% - 13px); }
+:is(.dv-row, .as-list .dv-file) .more { right: 10px; top: 50%; margin-top: -13px; }
+:is(.dv-row, .as-list .dv-file) .tick { left: auto; right: 44px; top: 50%; margin-top: -13px; } .dv-page:has(.dv-picked) :is(.dv-row, .as-list .dv-file) .tick { right: 10px; }
+:is(.dv-file, .dv-folder, .dv-row) .tick { border: 1.5px solid #fff; background: rgba(0, 0, 0, .42); color: #fff; }
+:is(.dv-folder, .dv-row, .as-list .dv-file) .tick { border-color: var(--border-heavy); background: var(--surface-card); }
+:is(.dv-file, .dv-folder, .dv-row) .tick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
 .tick .wp-icon { color: inherit; }
 .dv-file .more { border: 0; background: rgba(0, 0, 0, .58); color: #fff; }
 .dv-file .more .wp-icon { color: inherit; }
-.dv-folder .more { border: 0; background: none; color: var(--text-secondary); }
-.dv-folder .more:hover { background: var(--fill-chip-hover); }
-:is(.dv-file, .dv-folder):hover :is(.tick, .more), :is(.dv-file, .dv-folder) :is(.tick, .more):focus-visible, .more[aria-expanded="true"], .on .tick, .dv-page:has(.dv-picked) .tick { opacity: 1 !important; }
-@media (hover: none) { :is(.dv-file, .dv-folder) .more { opacity: 1; } .dv-page:not(:has(.dv-picked)) .tick { display: none; } }
+:is(.dv-folder, .dv-row, .as-list .dv-file) .more { border: 0; background: none; color: var(--text-secondary); }
+:is(.dv-folder, .dv-row, .as-list .dv-file) .more:hover { background: var(--fill-chip-hover); }
+:is(.dv-file, .dv-folder, .dv-row):hover :is(.tick, .more), :is(.dv-file, .dv-folder, .dv-row) :is(.tick, .more):focus-visible, .more[aria-expanded="true"], .on .tick, .dv-page:has(.dv-picked) .tick { opacity: 1 !important; }
+@media (hover: none) { :is(.dv-file, .dv-folder, .dv-row) .more { opacity: 1; } .dv-folder .more { top: calc(50% - 13px); } .dv-page:not(:has(.dv-picked)) .tick { display: none; } }
 
-.dv-files.as-list { display: grid; border-top: 1px solid var(--border-hairline); }
-.dv-files.as-list .dv-file { display: flex; align-items: center; gap: 14px; padding: 8px 48px 8px 8px; border-radius: 0; background: none; box-shadow: none; border-bottom: 1px solid var(--border-hairline); }
-.dv-files.as-list .dv-file:hover { background: var(--surface-block); }
-.dv-files.as-list .dv-file.on { background: var(--surface-block-hover); }
-.dv-files.as-list .shot { flex: 0 0 84px; margin: 0; border-radius: 6px; }
-.dv-files.as-list .shot .play { transform: scale(.6); } .dv-files.as-list .shot :is(.len, .new) { bottom: 3px; left: 3px; right: auto; }
-.dv-files.as-list .t { flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr) 52px 76px; padding: 0; }
+/* the list (C-200): folders and files as rows on one left edge; what's inside an open folder steps in by --step, so a
+   deeper folder's arrow stands under its parent's icon */
+.dv-files.as-list { --step: 26px; display: grid; gap: 2px; margin: 0 -10px; }
+.dv-row, .dv-files.as-list .dv-file { position: relative; min-width: 0; display: flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 82px 0 calc(10px + var(--d, 0) * var(--step)); border-radius: 10px; background: none; box-shadow: none; transition: background .12s; }
+.dv-row { gap: 10px; color: var(--text-secondary); }
+.dv-row:hover, .dv-files.as-list .dv-file:hover { background: var(--surface-block); box-shadow: none; }
+.dv-row.on, .dv-files.as-list .dv-file.on { background: var(--surface-block-hover); box-shadow: none; }
+.dv-row.into { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dv-row.none { margin: 0; min-height: 36px; padding-left: calc(36px + var(--d, 0) * var(--step)); font-size: 13px; color: var(--text-faint); background: none; }
+.dv-row .hit { position: absolute; inset: 0; z-index: 1; border: 0; padding: 0; border-radius: inherit; background: none; cursor: pointer; } .dv-row .hit:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+.dv-row .tw { flex: none; width: 16px; display: grid; place-items: center; transition: transform .18s cubic-bezier(.2, .8, .3, 1); } .dv-row.open .tw { transform: rotate(90deg); }
+.dv-row .twist { position: absolute; z-index: 2; left: calc(2px + var(--d, 0) * var(--step)); top: 6px; width: 32px; height: 32px; border: 0; padding: 0; background: none; cursor: pointer; transition: none; }
+.dv-row > .wp-icon { flex: none; }
+.dv-row .t { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
+.dv-row .t b { font: 600 14px/20px var(--font-body); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-row .s { font-size: 13px; line-height: 18px; color: var(--text-secondary); white-space: nowrap; }
+.dv-files.as-list .dv-file { gap: 12px; padding-top: 5px; padding-bottom: 5px; } .dv-files.as-list.tree .dv-file { padding-left: calc(36px + var(--d, 0) * var(--step)); }
+.dv-files.as-list .shot { flex: 0 0 57px; margin: 0; border-radius: 6px; }
+.dv-files.as-list .shot .play { transform: scale(.5); } .dv-files.as-list .shot :is(.len, .new) { bottom: 2px; left: 2px; right: auto; padding: 0 4px; font-size: 10px; line-height: 14px; } .dv-files.as-list .shot .len { display: none; }
+.dv-files.as-list .t { flex: 1; min-width: 0; padding: 0; } .dv-files.as-list .dv-file .t { grid-template-columns: minmax(0, 1fr) 52px 76px; }
 .dv-files.as-list .tag { justify-self: start; } .dv-files.as-list .s { text-align: right; font-variant-numeric: tabular-nums; }
-.dv-files.as-list .more { background: none; color: var(--text-secondary); top: 50%; margin-top: -13px; }
-.dv-files.as-list .tick { left: 12px; top: 12px; }
-.dv-files.as-list .dv-file.before::before { left: 0; right: 0; top: -2px; bottom: auto; width: auto; height: 3px; }
+.dv-files.as-list .dv-file.before::before { left: calc(36px + var(--d, 0) * var(--step)); right: 0; top: -3px; bottom: auto; width: auto; height: 3px; }
+.dv-files.as-list .deep { animation: dv-step .18s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes dv-step { from { opacity: 0; transform: translateY(-4px); } }
+/* icons or a list */
+.dv-views { flex: none; display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill-chip-hover); }
+.dv-views button { width: 32px; height: 28px; display: grid; place-items: center; border: 0; padding: 0; border-radius: 7px; background: none; color: var(--text-secondary); cursor: pointer; }
+.dv-views button[aria-pressed="true"] { background: var(--surface-card); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0, 0, 0, .16); }
 
 .dv-drop { display: grid; justify-items: center; gap: 6px; padding: 56px 16px; border: 1.5px dashed var(--border-strong); border-radius: 14px; text-align: center; color: var(--text-secondary); }
 .dv-drop b { font: 400 28px/34px var(--font-serif, serif); color: var(--text-primary); }
@@ -284,13 +313,20 @@ html.in-app .dv-shell { margin-top: 0 !important; }
 .dv-gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; background: var(--surface-base); } .dv-gate > div { width: min(380px, 100%); display: grid; justify-items: center; gap: 8px; text-align: center; } .dv-gate .ic { color: var(--text-secondary); } .dv-gate h1 { margin: 0; font: 400 36px/42px var(--font-serif, serif); } .dv-gate p { margin: 0; color: var(--text-secondary); } .dv-gate form { width: 100%; margin-top: 16px; display: grid; gap: 10px; } .dv-gate .btn { width: 100%; }
 
 /* ---------- phones and narrow windows ---------- */
+@container dv (max-width: 720px) { .dv-bar.mine { flex-wrap: wrap; } .dv-bar.mine .nf .w { display: none; } }
 @container dv (max-width: 620px) {
   .dv-hero { padding: 40px 16px 16px; } .dv-hero.pic { padding-top: 88px; }
   .dv-hero .logo { width: 68px; height: 68px; border-radius: 15px; } .dv-hero .hedit { right: 12px; top: 12px; }
   .dv-bar, .dv-path { padding: 8px 16px; } .dv-bar { flex-wrap: wrap; }
   .dv-body { padding: 16px 16px 96px; gap: 16px; }
   .dv-bar.mine .ctl[aria-label] .w { display: none; } .dv-bar.mine .ctl[aria-label] { width: 38px; padding: 0; } .dv-bar:not(.mine) .ctl .wp-icon { display: none; } .dv-bar:not(.mine) .ctl { padding: 0 12px; } .dv-bar .ctl .dim { display: none; }
-  
+  .dv-bar:not(.mine) .disp { width: 38px; padding: 0; } .dv-bar:not(.mine) .disp .w { display: none; } .dv-bar:not(.mine) .disp .wp-icon { display: block; }
+  /* smaller steps, and what it is under its name, so a long name still fits four folders deep */
+  .dv-files.as-list { --step: 18px; margin: 0 -8px; }
+  .dv-row, .dv-files.as-list .dv-file { min-height: 52px; padding-right: 44px; padding-left: calc(8px + var(--d, 0) * var(--step)); } .dv-row.none { min-height: 36px; }
+  .dv-row.none, .dv-files.as-list.tree .dv-file { padding-left: calc(34px + var(--d, 0) * var(--step)); }
+  .dv-row .t, .dv-files.as-list .dv-file .t { grid-template-columns: minmax(0, 1fr); } .dv-files.as-list .s { text-align: left; overflow: hidden; text-overflow: ellipsis; } .dv-files.as-list .tag { display: none; }
+  .dv-row .twist { top: 10px; } :is(.dv-row, .as-list .dv-file) .tick { right: 10px; }
 }
 @media (max-width: 820px) {
   .dv-mid { overflow: visible; }
@@ -303,4 +339,4 @@ html.in-app .dv-shell { margin-top: 0 !important; }
   .dv-view .mid { flex-direction: column; } .dv-view aside { flex: 0 1 46%; border-left: 0; border-top: 1px solid #2c2b29; }
   .dv-prog, .dv-ups { right: 16px; bottom: 100px; } .dv-public ~ .dv-prog { bottom: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .dv-hero .bg img, .dv-view { animation: none; } .dv-folder .peek, .dv-cover .pic img { transition: none; } .dv-folder:hover .peek, .dv-cover:hover .pic img { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dv-hero .bg img, .dv-view { animation: none; } .dv-files.as-list .deep { animation: none; } .dv-folder .peek, .dv-folder .shape .front, .dv-row .tw, .dv-cover .pic img { transition: none; } .dv-folder .shape, .dv-folder:hover .shape, .dv-folder:has(.hit:focus-visible) .shape { --s: .6; } .dv-folder:hover .shape:has(.peek) .front, .dv-folder:has(.hit:focus-visible) .shape:has(.peek) .front, .dv-cover:hover .pic img { transform: none; } }
