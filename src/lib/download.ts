@@ -231,9 +231,10 @@ export async function downloadZip(files: ZipFile[], zipName: string, onProgress:
       stopIf(t.signal);
       const at = await openLink(f, skip);
       if (!at) { missed.push(f.name); continue; }
-      let name = `${folderPath(f.dir)}${safeName(at.name)}`;
+      const first = `${folderPath(f.dir)}${safeName(at.name)}`;
+      let name = first;
       if (at.fallback) copies++;
-      for (let n = 2; seen.has(name.toLowerCase()); n++) name = name.replace(/(\.[^.]+)?$/, ` (${n})$1`);
+      for (let n = 2; seen.has(name.toLowerCase()); n++) name = first.replace(/(\.[^./]+)?$/, ` (${n})$1`);
       seen.add(name.toLowerCase());
       const entry = new ZipPassThrough(name);
       zip.add(entry);

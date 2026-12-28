@@ -5,7 +5,7 @@
 //   DD-2 several ticked: one zip holding one folder, named after the page, with ticked folders and theirs inside it
 //   DD-3 a folder, from its menu or ticked on its own: that folder, once, even with a single file in it
 //   DD-4 the page's Download all: the page's folder; a page of one file gives the file
-//   DD-5 a name Windows or a zip can't hold is made safe; two files of one name both arrive
+//   DD-5 a name Windows or a zip can't hold is made safe; files of one name all arrive
 //   DD-6 a phone: a folder of one big file still saves (the file itself); several big ones say why not
 //   DD-7 every file that arrived is noted for the owner, one that couldn't be had is named and left out
 import { strFromU8, unzipSync } from "fflate";
@@ -99,12 +99,12 @@ test("DD-4 Download all is the page's folder; a page of one file gives the file"
   expect(saved[1].name).toBe("o1.jpg");
 });
 
-test("DD-5 names are made safe, and two files of one name both arrive", async () => {
+test("DD-5 names are made safe, and files of one name all arrive", async () => {
   const h = await hook();
   const twin = (id: string) => ({ file: { ...file(id), name: "a.jpg" }, dir: ["..", "Day 1/2"] });
-  await h.many([twin("t1"), { ...twin("t1") }], "Acme Inc.");
+  await h.many([twin("t1"), twin("t1"), twin("t1")], "Acme Inc.");
   expect(saved[0].name).toBe("Acme Inc..zip");
-  expect(Object.keys(await inside(saved[0].blob))).toEqual(["Acme Inc/folder/Day 1-2/t1.jpg", "Acme Inc/folder/Day 1-2/t1 (2).jpg"]);
+  expect(Object.keys(await inside(saved[0].blob))).toEqual(["Acme Inc/folder/Day 1-2/t1.jpg", "Acme Inc/folder/Day 1-2/t1 (2).jpg", "Acme Inc/folder/Day 1-2/t1 (3).jpg"]);
 });
 
 test("DD-6 on a phone a folder of one big file still saves; several big ones say why not", async () => {
