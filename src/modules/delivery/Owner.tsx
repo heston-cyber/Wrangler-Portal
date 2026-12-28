@@ -205,8 +205,8 @@ function Editing({ projectId, folder, file, renew, narrow, tree, onTree, panel, 
       <MenuItem checked={d.look.logo === "auto"} onSelect={() => look({ logo: "auto" })}>{g.project.client ? "The client's own logo" : "No logo"}</MenuItem>
     </Menu>,
     add: <>
-      <Button size="sm" className="ctl" aria-label="New folder" onClick={() => newFolder(d._id, projectId, here?._id ?? null)}><Icon name="folder-plus" size={16} /><span className="w">New folder</span></Button>
-      <Menu align="end" label="Add files" trigger={(p) => <Button size="sm" className="ctl" {...p}><Icon name="plus" size={16} />Add files</Button>}>{addMenu}</Menu>
+      <Button size="sm" className="ctl nf" aria-label="New folder" title="New folder" onClick={() => newFolder(d._id, projectId, here?._id ?? null)}><Icon name="folder-plus" size={16} /><span className="w">New folder</span></Button>
+      <Menu align="end" label="Add files" trigger={(p) => <Button size="sm" className="ctl" aria-label="Add files" {...p}><Icon name="plus" size={16} /><span className="w">Add files</span></Button>}>{addMenu}</Menu>
     </>,
     folderMenu: (f) => <>{folderMenu({ _id: d._id, projectId, folders: items }, f, under(items, f._id).reduce((n, i) => n + i.assets.length, 0))}{day(f.shootId, (shootId) => void editItem({ itemId: f._id as Id<"deliveryItems">, shootId }).catch(failed))}</>,
     fileMenu: (x) => { const f = folderOf(x); return <>

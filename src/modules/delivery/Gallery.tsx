@@ -7,7 +7,7 @@ import { Menu, MenuItem, MenuLabel, MenuSep, useContextMenu, useIsNarrow } from 
 import { Button, IconButton } from "../../ui/wp";
 import { bytesText } from "../../lib/download";
 import { Pic, useDownloads, useView, Watermark } from "./files";
-import { clock, countOf, coverOf, filesUnder, insideText, KIND_NAME, kidsOf, pathOf, plural, sorted, sortedFolders, SORTS, tagOf, under, type GFile, type GFolder, type GPage, type Kind, type Mark, type SortBy } from "./model";
+import { clock, countOf, filesUnder, insideText, KIND_NAME, kidsOf, pathOf, peeksOf, plural, rowsOf, sorted, sortedFolders, SORTS, tagOf, takeOf, topPicks, under, type GFile, type GFolder, type GPage, type Kind, type Mark, type SortBy } from "./model";
 import { Viewer, type Talking } from "./Viewer";
 
 /** What's being dragged on the owner's page (the tree and the page both take it). */
@@ -50,12 +50,13 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
   const [by, setBy] = useState<SortBy>("custom");
   const [kinds, setKinds] = useState<Set<Kind>>(new Set());
   const [own, setOwn] = useState<Partial<Pick<GPage, "layout" | "display" | "size">>>({}); // this person's own view, until they leave
+  const [dropped, setDropped] = useState<Set<string>>(new Set()); // the list's folders that are open
   const [find, setFind] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [over, setOver] = useState<string | null>(null); // what a drag is over: a folder's or a file's id, or "page"
   const [openMenu, menuNode] = useContextMenu();
-  const { layout, display, size } = { layout: page.layout, display: page.display, size: page.size, ...own };
+  const { layout, display, size } = { layout: own.layout ?? page.layout, display: own.display ?? page.display, size: own.size ?? page.size };
 
   const here = at && at !== root ? folders.find((f) => f._id === at) ?? null : null;
   const base = here?._id ?? root; // the folder whose insides show
@@ -70,8 +71,14 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
   const everything = filesUnder(folders, root, root);
 
   useEffect(() => { setPicked([]); setSelecting(false); setFind(null); setKinds(new Set()); }, [base]);
-  const shownIds = [...showFolders.map((f) => f._id), ...showFiles.map((x) => x._id)];
+  useEffect(() => { setOwn((o) => ({ ...o, display: undefined })); }, [page.display]); // the owner changed how the page opens
+  const rows = display === "list" ? rowsOf(folders, showFolders, showFiles, dropped, by) : null;
+  const shownIds = rows ? rows.flatMap((r) => ("folder" in r ? [r.folder._id] : "file" in r ? [r.file._id] : [])) : [...showFolders.map((f) => f._id), ...showFiles.map((x) => x._id)];
   const chosen = picked.filter((id) => shownIds.includes(id));
+  const taken = topPicks(folders, chosen);
+  const fileOf = (id: string) => folders.flatMap((f) => f.assets).find((x) => x._id === id);
+  const homeOf = (id: string) => folders.find((f) => f.assets.some((x) => x._id === id));
+  const drop = (id: string) => setDropped((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const clear = () => { setPicked([]); setSelecting(false); };
   const toggle = (id: string, range?: boolean) => {
     setSelecting(true);
@@ -83,15 +90,10 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
       return p.includes(id) ? p.filter((x) => x !== id) : [...p, id];
     });
   };
-  const takeFolder = (f: GFolder) => void save.many(filesUnder(folders, f._id, root), f.title);
+  const takeFolder = (f: GFolder) => void save.many(filesUnder(folders, f._id, root), f.title, true);
   const takePicked = () => {
-    const set = chosen.flatMap((id) => {
-      const f = folders.find((x) => x._id === id);
-      if (f) return filesUnder(folders, f._id, root).map((x) => ({ ...x, dir: [f.title, ...x.dir] }));
-      const x = showFiles.find((y) => y._id === id);
-      return x ? [{ file: x, dir: [] as string[] }] : [];
-    });
-    void save.many(set, here?.title ?? page.title).then(clear);
+    const t = takeOf(folders, chosen, root, here?.title ?? page.title);
+    void save.many(t.set, t.name, t.folder).then(clear);
   };
   const fileActions = (x: GFile) => <>
     <MenuItem icon={<Icon name="eye" size={16} />} onSelect={() => onOpen(x._id)}>Open</MenuItem>
@@ -116,11 +118,17 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
   } : {});
   const dragProps = (d: () => Dragged) => (tools && !narrow ? { draggable: true, onDragStart: (e: React.DragEvent) => { drag.now = d(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); }, onDragEnd: () => { drag.now = null; setOver(null); } } : {});
 
-  const card = (x: GFile) => {
+  /** Dropped on a file: in front of it, or into its folder when it came from another one (the list shows several). */
+  const dropAt = (x: GFile, d: Dragged) => {
+    const home = homeOf(x._id);
+    if (home && "files" in d && !d.files.some((id) => home.assets.some((y) => y._id === id))) tools?.dropOn(home._id, d); else tools?.dropBefore(x._id, d);
+  };
+  const step = (depth?: number) => (depth === undefined ? undefined : ({ "--d": depth } as React.CSSProperties));
+  const card = (x: GFile, depth?: number) => {
     const on = chosen.includes(x._id);
     return (
-      <div key={x._id} className={`dv-file${on ? " on" : ""}${over === x._id ? " before" : ""}`} data-kind={x.media}
-        {...dragProps(() => ({ files: on ? chosen.filter((id) => showFiles.some((y) => y._id === id)) : [x._id] }))} {...dropProps(x._id, (d) => tools?.dropBefore(x._id, d))}
+      <div key={x._id} className={`dv-file${on ? " on" : ""}${over === x._id ? " before" : ""}${depth ? " deep" : ""}`} data-kind={x.media} style={step(depth)}
+        {...dragProps(() => ({ files: on ? chosen.filter((id) => !!fileOf(id)) : [x._id] }))} {...dropProps(x._id, (d) => dropAt(x, d))}
         onContextMenu={(e) => openMenu(e, fileActions(x), x.name)}>
         <button type="button" className="hit" onClick={(e) => (selecting || e.metaKey || e.ctrlKey ? toggle(x._id, e.shiftKey) : onOpen(x._id))} aria-label={selecting ? `${on ? "Unselect" : "Select"} ${x.name}` : `Open ${x.name}`} aria-pressed={selecting ? on : undefined} />
         <span className="shot">
@@ -137,14 +145,32 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
     );
   };
   const folderCard = (f: GFolder) => {
-    const on = chosen.includes(f._id), n = countOf(folders, f._id), sub = kidsOf(folders, f._id).length, pic = coverOf(folders, f);
+    const on = chosen.includes(f._id), n = countOf(folders, f._id), sub = kidsOf(folders, f._id).length, pics = peeksOf(folders, f);
     return (
       <div key={f._id} className={`dv-folder${on ? " on" : ""}${over === f._id ? " into" : ""}`}
         {...dragProps(() => ({ folder: f._id }))} {...dropProps(f._id, (d) => tools?.dropOn(f._id, d), (list) => tools?.dropFiles(list, f._id))}
         onContextMenu={(e) => openMenu(e, folderActions(f), f.title)}>
         <button type="button" className="hit" onClick={(e) => (selecting ? toggle(f._id, e.shiftKey) : go(f._id))} aria-label={selecting ? `${on ? "Unselect" : "Select"} the folder ${f.title}` : `Open the folder ${f.title}`} />
-        <span className="shape" aria-hidden><i className="back" />{pic && <span className="peek"><Pic file={pic} /></span>}<i className="front" /></span>
+        <span className="shape" aria-hidden><i className="back" />{pics.length > 0 && <span className={`peeks n${pics.length}`}>{pics.map((x, i) => <span key={x._id} className="peek"><Pic file={x} small={i > 0} /></span>)}</span>}<i className="front" /></span>
         <span className="t"><b title={f.title}>{f.title}</b><span className="s">{insideText(sub, n)}</span></span>
+        {(downloads || tools) && <button type="button" className="tick" aria-label={`Select the folder ${f.title}`} aria-pressed={on} onClick={(e) => { e.stopPropagation(); toggle(f._id, e.shiftKey); }}>{on && <Icon name="check" size={14} />}</button>}
+        {!selecting && (downloads || tools) && <Menu align="end" label={f.title} trigger={(p) => <button type="button" className="more" aria-label={`Options for the folder ${f.title}`} {...p}><Icon name="more" size={16} /></button>}>{folderActions(f)}</Menu>}
+      </div>
+    );
+  };
+
+  /** A folder in the list: a click drops it open where it is; "Open" in its menu still goes inside. */
+  const folderRow = (f: GFolder, depth: number, isOpen: boolean) => {
+    const on = chosen.includes(f._id);
+    return (
+      <div key={f._id} className={`dv-row${depth ? " deep" : ""}${isOpen ? " open" : ""}${on ? " on" : ""}${over === f._id ? " into" : ""}`} style={step(depth)}
+        {...dragProps(() => ({ folder: f._id }))} {...dropProps(f._id, (d) => tools?.dropOn(f._id, d), (list) => tools?.dropFiles(list, f._id))}
+        onContextMenu={(e) => openMenu(e, folderActions(f), f.title)}>
+        <button type="button" className="hit" onClick={(e) => (selecting || e.metaKey || e.ctrlKey ? toggle(f._id, e.shiftKey) : drop(f._id))} aria-expanded={selecting ? undefined : isOpen} aria-pressed={selecting ? on : undefined} aria-label={selecting ? `${on ? "Unselect" : "Select"} the folder ${f.title}` : `${f.title}, ${insideText(kidsOf(folders, f._id).length, countOf(folders, f._id))}`} />
+        <span className="tw" aria-hidden><Icon name="chevron-right" size={16} /></span>
+        <Icon name="folder" size={20} />
+        <span className="t"><b title={f.title}>{f.title}</b><span className="s">{insideText(kidsOf(folders, f._id).length, countOf(folders, f._id))}</span></span>
+        {selecting && <button type="button" className="tw twist" aria-label={isOpen ? `Close ${f.title}` : `Open ${f.title}`} aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); drop(f._id); }} />}
         {(downloads || tools) && <button type="button" className="tick" aria-label={`Select the folder ${f.title}`} aria-pressed={on} onClick={(e) => { e.stopPropagation(); toggle(f._id, e.shiftKey); }}>{on && <Icon name="check" size={14} />}</button>}
         {!selecting && (downloads || tools) && <Menu align="end" label={f.title} trigger={(p) => <button type="button" className="more" aria-label={`Options for the folder ${f.title}`} {...p}><Icon name="more" size={16} /></button>}>{folderActions(f)}</Menu>}
       </div>
@@ -167,15 +193,13 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
         {canTick && !selecting && <Button size="sm" className="ctl" aria-label="Select" onClick={() => setSelecting(true)}><Icon name="check-circle" size={16} /><span className="w">Select</span></Button>}
         <span className="sp" />
         {tools?.add}
-        {!tools && <Menu align="end" label="Display" trigger={(p) => <Button size="sm" className="ctl" {...p}><Icon name={display === "list" ? "rows" : "sliders"} size={16} /><span className="w">Display</span></Button>}>
-          <MenuLabel>Display</MenuLabel>
-          <MenuItem keepOpen checked={display === "grid"} onSelect={() => setOwn({ ...own, display: "grid" })}>Grid</MenuItem>
-          <MenuItem keepOpen checked={display === "list"} onSelect={() => setOwn({ ...own, display: "list" })}>List</MenuItem>
-          {display === "grid" && <><MenuSep /><MenuLabel>Card size</MenuLabel>
+        <span className="dv-views" role="group" aria-label="View">{([["grid", "overview", "Folders as icons"], ["list", "rows", "Folders as a list"]] as const).map(([k, icon, l]) => <button key={k} type="button" aria-label={l} title={l} aria-pressed={display === k} onClick={() => setOwn({ ...own, display: k })}><Icon name={icon} size={16} /></button>)}</span>
+        {!tools && display === "grid" && <Menu align="end" label="Display" trigger={(p) => <Button size="sm" className="ctl disp" aria-label="Display" {...p}><Icon name="sliders" size={16} /><span className="w">Display</span></Button>}>
+          <MenuLabel>Card size</MenuLabel>
             {([["s", "Small"], ["m", "Medium"], ["l", "Large"]] as const).map(([k, l]) => <MenuItem key={k} keepOpen checked={size === k} onSelect={() => setOwn({ ...own, size: k })}>{l}</MenuItem>)}
             <MenuSep /><MenuLabel>Pictures</MenuLabel>
             <MenuItem keepOpen checked={layout === "fit"} onSelect={() => setOwn({ ...own, layout: "fit" })}>Show all of it</MenuItem>
-            <MenuItem keepOpen checked={layout === "fill"} onSelect={() => setOwn({ ...own, layout: "fill" })}>Fill the card</MenuItem></>}
+            <MenuItem keepOpen checked={layout === "fill"} onSelect={() => setOwn({ ...own, layout: "fill" })}>Fill the card</MenuItem>
         </Menu>}
         {find === null ? <IconButton icon="search" label="Search" iconSize={16} className="sm" onClick={() => setFind("")} />
           : <span className="dv-find"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setFind(null); } }} placeholder={here ? `Search in ${here.title}` : "Search"} aria-label="Search the files" autoFocus /><button type="button" aria-label="Close the search" onClick={() => setFind(null)}><Icon name="close" size={14} /></button></span>}
@@ -188,19 +212,20 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
       </nav>}
       <div className="dv-body">
         {top}
-        {showFolders.length > 0 && <div className={`dv-folders z-${size}`}>{showFolders.map(folderCard)}</div>}
-        {showFiles.length > 0 && <div className={`dv-files as-${display} z-${size} px-${layout}`}>{showFiles.map(card)}</div>}
+        {rows ? rows.length > 0 && <div className={`dv-files as-list${rows.some((r) => "folder" in r) ? " tree" : ""}`}>{rows.map((r) => ("folder" in r ? folderRow(r.folder, r.depth, r.open) : "file" in r ? card(r.file, r.depth) : <p key={`e:${r.empty}`} className="dv-row deep none" style={step(r.depth)}>Empty</p>))}</div> : <>
+          {showFolders.length > 0 && <div className={`dv-folders z-${size}`}>{showFolders.map(folderCard)}</div>}
+          {showFiles.length > 0 && <div className={`dv-files as-grid z-${size} px-${layout}`}>{showFiles.map((x) => card(x))}</div>}</>}
         {nothing && (wide ? <p className="dv-none">Nothing here matches{q ? ` “${find!.trim()}”` : ""}.</p> : tools ? tools.empty : <p className="dv-none">{everything.length ? "This folder is empty." : "Nothing here yet."}</p>)}
       </div>
       {selecting && <div className="dv-picked" role="toolbar" aria-label="What's selected">
         <b>{chosen.length ? plural(chosen.length, "item") : "Tap what you want"}</b>
         <button type="button" className="txt" onClick={() => setPicked(chosen.length === shownIds.length ? [] : shownIds)}>{chosen.length === shownIds.length ? "Unselect all" : "Select all"}</button>
         <span className="sp" />
-        {tools && chosen.length > 0 && tools.many(chosen, clear)}
+        {tools && chosen.length > 0 && tools.many(taken, clear)}
         {downloads && <Button size="sm" variant="primary" disabled={!chosen.length || save.busy} onClick={takePicked}><Icon name="download" size={16} />Download</Button>}
         <IconButton icon="close" label="Stop selecting" iconSize={16} className="sm" bare onClick={clear} />
       </div>}
-      {open && <Viewer files={showFiles.some((x) => x._id === open) ? showFiles : folders.flatMap((f) => f.assets).filter((x) => x._id === open)} at={open} go={onOpen} mark={mark} details={details} talking={talking}
+      {open && <Viewer files={showFiles.some((x) => x._id === open) ? showFiles : sorted(homeOf(open)?.assets ?? [], by)} at={open} go={onOpen} mark={mark} details={details} talking={talking}
         download={downloads ? (x, versionId) => void save.one(x, versionId) : undefined} onClose={() => onOpen(null)} />}
       {menuNode}{save.node}
       {toast && <div className="toast" role="status">{toast}</div>}

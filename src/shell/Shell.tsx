@@ -21,6 +21,7 @@ import { DEFAULT_TOOLS, TAB_MAX, TOOL_GROUPS, groupOf, toolsOf, createTapOf, typ
 import { api } from "../../convex/_generated/api";
 import { cameBackByBrowser, linkProps, navigate, useLocation } from "../lib/router";
 import { noteRecent } from "../lib/recent";
+import { clickedSteps, foldSteps, keepSteps, resolveSteps, samePage, showSteps, useShownSteps, type Step } from "../lib/trail";
 import { marketingLive } from "../modules/marketing/live";
 import { placeKey } from "../lib/place";
 import { useUploads } from "../lib/uploads";
@@ -55,14 +56,17 @@ export type ClientTree = { _id: string; name: string; picture?: string | null; p
 export type TreeTab = TreeKind;
 const VIA = "wp.via"; // the project last opened from the Clients tree (this browser tab only): on its pages the tree stays open, not Projects
 const treeVia = () => { try { return sessionStorage.getItem(VIA); } catch { return null; } };
-/** A link inside the Clients tree (or a client's fold-out on the Clients page) to a project: remembers that you came through the client. */
-export function viaClientProps(projectId: string, to: string) {
-  const link = linkProps(to);
+/** A link inside the Clients tree (or a client's fold-out on the Clients page) to a project: remembers that you came through the client,
+ *  and its breadcrumb reads Clients › the client › the project (C-201). */
+export function viaClientProps(projectId: string, to: string, client?: { _id: string; name: string }) {
+  const link = linkProps(to, client && [{ to: "/clients/overview", label: "Clients" }, { to: `/clients/${client._id}`, label: client.name }]);
   return { href: to, onClick: (e: React.MouseEvent) => { try { sessionStorage.setItem(VIA, projectId); } catch { /* private window */ } link.onClick(e); } };
 }
 export const CLIENTS_TABS: [string, string][] = [["Overview", "/clients/overview"], ["Companies", "/clients"], ["Testimonials", "/clients/testimonials"]];
 const inClientsTabs = (p: string) => CLIENTS_TABS.some(([, to]) => p === to || p === `${to}/`);
 
+/** Opens a page from the menu, search or a dropdown: its breadcrumb starts again (C-201). */
+const jump = (to: string) => navigate(to, { start: true });
 const starts = (p: string, ...pre: string[]) => pre.some((x) => p === x || p.startsWith(x + "/"));
 const OWNER_DOCS: Sub[] = [
   { to: "/sign/new", label: "New document", match: (p) => starts(p, "/sign/new", "/sign/b") },
@@ -561,7 +565,7 @@ function ClientTreeRows({ tree, tabs, folds, fold, clientHere, projectHere, tabH
               return (
                 <Fragment key={p._id}>
                   <div className="wp-stagewrap wp-twrap l2">
-                    <a className={`wp-sub wp-tproject${here ? " in" : ""}`} aria-current={here && !tabHere ? "page" : undefined} {...viaClientProps(p._id, `/projects/${p._id}`)} title={p.label}><Icon name="folder" size={16} /><span>{p.label}</span></a>
+                    <a className={`wp-sub wp-tproject${here ? " in" : ""}`} aria-current={here && !tabHere ? "page" : undefined} {...viaClientProps(p._id, `/projects/${p._id}`, c)} title={p.label}><Icon name="folder" size={16} /><span>{p.label}</span></a>
                     {tabs.length > 0 && (
                       <button type="button" className="layer-toggle stage-toggle" aria-expanded={inside} aria-label={`${inside ? "Close" : "Open"} ${p.label}`} onClick={() => fold(p._id, !inside)}>
                         <Icon name={inside ? "chevron-down" : "chevron-right"} size={14} />
@@ -569,7 +573,7 @@ function ClientTreeRows({ tree, tabs, folds, fold, clientHere, projectHere, tabH
                     )}
                   </div>
                   {inside && tabs.map((t) => (
-                    <a key={t.key} className="wp-sub wp-ttab" aria-current={here && t.key === tabHere ? "page" : undefined} {...viaClientProps(p._id, `/projects/${p._id}?${t.key}`)} title={`${p.label}: ${t.label}`}><Icon name={t.icon} size={16} /><span>{t.label}</span></a>
+                    <a key={t.key} className="wp-sub wp-ttab" aria-current={here && t.key === tabHere ? "page" : undefined} {...viaClientProps(p._id, `/projects/${p._id}?${t.key}`, c)} title={`${p.label}: ${t.label}`}><Icon name={t.icon} size={16} /><span>{t.label}</span></a>
                   ))}
                 </Fragment>
               );
@@ -693,7 +697,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
     if (!root.hasAttribute("data-ready")) requestAnimationFrame(() => root.setAttribute("data-ready", ""));
   }, [path, search, open, folds, tree?.clients.length, items.length, recent.length, recentPages.length, uploads.length, deskMenu?.state, sized]);
   return (
-    <nav className={`wp-side${drawer ? " drawer" : ""}`} aria-label="Main" onTransitionEnd={onWidth} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
+    <nav className={`wp-side${drawer ? " drawer" : ""}`} data-trail-start aria-label="Main" onTransitionEnd={onWidth} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
       onTouchStart={drawer ? (e) => { touchX.current = e.touches[0].clientX; } : undefined}
       onTouchEnd={drawer ? (e) => { const x0 = touchX.current; touchX.current = null; if (x0 != null && e.changedTouches[0].clientX - x0 < -60) onClose(); } : undefined}>
       <div className={`wp-brand${side === "client" ? " client" : ""}`}>
@@ -810,11 +814,11 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
         <div className="mlabel" style={{ textTransform: "none", letterSpacing: 0, fontFamily: "var(--font-body)", fontSize: 12 }}>{me.email}</div>
         {/* M8 (Mac parity, C-005): the profile circle opens Account, Business, Preferences and More, as on the iPhone */}
         {side === "owner" ? <>
-          <MenuItem icon={<Icon name="user" size={20} />} onSelect={() => navigate("/settings/account")}>Account</MenuItem>
-          {(!acctPerms.team || acctPerms.perms.settings) && <MenuItem icon={<Icon name="briefcase" size={20} />} onSelect={() => navigate("/settings/business")}>Business</MenuItem>}
-          <MenuItem icon={<Icon name="sliders" size={20} />} onSelect={() => navigate("/settings/appearance")}>Preferences</MenuItem>
-          <MenuItem icon={<Icon name="more" size={20} />} onSelect={() => navigate("/settings")}>More settings</MenuItem>
-        </> : <MenuItem icon={<Icon name="settings" size={20} />} onSelect={() => navigate("/settings")}>Settings</MenuItem>}
+          <MenuItem icon={<Icon name="user" size={20} />} onSelect={() => jump("/settings/account")}>Account</MenuItem>
+          {(!acctPerms.team || acctPerms.perms.settings) && <MenuItem icon={<Icon name="briefcase" size={20} />} onSelect={() => jump("/settings/business")}>Business</MenuItem>}
+          <MenuItem icon={<Icon name="sliders" size={20} />} onSelect={() => jump("/settings/appearance")}>Preferences</MenuItem>
+          <MenuItem icon={<Icon name="more" size={20} />} onSelect={() => jump("/settings")}>More settings</MenuItem>
+        </> : <MenuItem icon={<Icon name="settings" size={20} />} onSelect={() => jump("/settings")}>Settings</MenuItem>}
         {side === "owner" && <PlatformItem />}
         <PlaceItems move={placeMove} />
         <MenuSep />
@@ -855,23 +859,31 @@ export function trailOf(section: Item, sections: Item[], path: string, side: Sid
   return out;
 }
 
-export function NavTrail({ crumbs, label }: { crumbs: TrailCrumb[]; label: string }) {
+/** A crumb with `options` opens the pages beside it; one without (a page you clicked through, C-201) goes back to that page. */
+export function NavTrail({ crumbs, label }: { crumbs: (Omit<TrailCrumb, "options"> & { options?: Opt[] })[]; label: string }) {
   return (
     <nav className="wp-trail" aria-label={label}>
       {crumbs.map((c, i) => (
         <Fragment key={`${i}:${c.to}`}>
           {i > 0 && <span className="tsep" aria-hidden>›</span>}
-          <Menu label={`${c.label}: pages`} trigger={(p) => (
+          {!c.options ? <a className="tcrumb" {...linkProps(c.to)}><span>{c.label}</span></a> : <Menu label={`${c.label}: pages`} trigger={(p) => (
             <button {...p} type="button" className="tcrumb" aria-current={i === crumbs.length - 1 ? "location" : undefined}>
               <span>{c.label}</span><Icon name="chevron-down" size={14} />
             </button>
           )}>
-            {c.options.map((o) => <MenuItem key={o.to} checked={o.current} onSelect={() => navigate(o.to)}>{o.label}</MenuItem>)}
-          </Menu>
+            {c.options.map((o) => <MenuItem key={o.to} checked={o.current} onSelect={() => jump(o.to)}>{o.label}</MenuItem>)}
+          </Menu>}
         </Fragment>
       ))}
     </nav>
   );
+}
+
+/** C-201: a phone's path when you clicked your way here: the pages you came through (the page's own name is its title), then
+ *  this page when it's one of the menu's, so the pages beside it stay a tap away. */
+export function clickPath(steps: Step[], menu: TrailCrumb[], path: string) {
+  const here = menu.at(-1);
+  return [...steps.filter((s): s is Step & { to: string } => !!s.to).map((s) => ({ to: s.to, label: s.label, options: menu.find((c) => c.to === s.to)?.options })), ...(here && samePage(here.to, path) ? [here] : [])];
 }
 
 // Phones: the menu button, logo, search and the account; under it where you are (the crumbs).
@@ -879,9 +891,10 @@ function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, on
   const { path, search } = useLocation();
   const section = items.find((it) => (it.tab ?? it.match)(path));
   const crumbs = section?.layer ? trailOf(section, sections, path, side, search) : null;
+  const shown = useShownSteps(), clicked = clickedSteps() && shown && samePage(shown.url, path) ? clickPath(shown.steps, crumbs ?? [], path) : null;
   return (
     <div className="wp-ptop">
-      <div className="bar">
+      <div className="bar" data-trail-start>
         <IconButton icon="menu" label="Open menu" iconSize={20} onClick={onMenu} />
         <a {...linkProps("/")} aria-label={`${bizName} home`}><Logo src={logo} name={bizName} /></a>
         <span className="sp" />
@@ -891,7 +904,8 @@ function PhoneTop({ me, side, items, sections, logo, bizName, onSearch, bell, on
         <a {...linkProps("/more")} aria-label="Account and more"><Avatar name={me.name || me.email} /></a>
         <SetupTracker side={side} phone /> {/* last here, first of the buttons on screen (newlook.css orders this bar) */}
       </div>
-      {crumbs && <NavTrail crumbs={crumbs} label={`${section!.label}: where you are`} />}
+      {/* one page with nothing beside it is the page's own "← Clients" */}
+      {clicked && (clicked.length > 1 || clicked[0]?.options) ? <NavTrail crumbs={clicked} label="The way you came" /> : crumbs && <NavTrail crumbs={crumbs} label={`${section!.label}: where you are`} />}
     </div>
   );
 }
@@ -926,7 +940,7 @@ function TabBar({ items, create }: { items: Item[]; create: boolean }) {
   // The chosen one-tap item, if this login may make it; otherwise the tap opens the menu.
   const tapItem = createTap === "menu" ? undefined : made.items.find((i) => i.key === createTap);
   return (
-    <nav className="wp-tabbar" aria-label="Sections">
+    <nav className="wp-tabbar" data-trail-start aria-label="Sections">
       {items.map((it) => {
         const entries = it.to === "/" ? [] : holdEntries(it, path, search);
         return entries.length ? <HoldTab key={it.to} it={it} path={path} entries={entries} title={it.label} /> : (
@@ -962,7 +976,7 @@ export function HoldTab({ it, path, entries, title, tap, tapLabel, create }: {
   const tab = useRef<HTMLAnchorElement>(null);
   const [ox, setOx] = useState(0);
   const under = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest("[data-hold-row]") as HTMLElement | null)?.dataset.holdRow ?? null;
-  const go = (key: string) => { const e = entries.find((x) => x.key === key); if (!e) return; setOpen(false); if (e.run) e.run(); else if (e.to) navigate(e.to); };
+  const go = (key: string) => { const e = entries.find((x) => x.key === key); if (!e) return; setOpen(false); if (e.run) e.run(); else if (e.to) jump(e.to); };
 
   useEffect(() => () => window.clearTimeout(t.current.timer), []);
   useEffect(() => { setOpen(false); }, [path]);
@@ -1015,7 +1029,7 @@ export function HoldTab({ it, path, entries, title, tap, tapLabel, create }: {
       </a>
       {open && createPortal(<>
         <div className="wp-stagescrim" onPointerDown={() => { swallowNextClick(); setOpen(false); }} aria-hidden />
-        <div className="wp-stagepanel" role="menu" aria-label={title} style={{ left, width: w, ["--ox" as string]: `${ox - left}px` }}>
+        <div className="wp-stagepanel" data-trail-start role="menu" aria-label={title} style={{ left, width: w, ["--ox" as string]: `${ox - left}px` }}>
           {entries.map((e) => e.to && !e.run ? (
             <a key={e.key} role="menuitem" data-hold-row={e.key} className={`wp-stagerow${hot === e.key ? " hot" : ""}${e.icon ? "" : " plain"}`} aria-current={e.current ? "page" : undefined} {...linkProps(e.to)} onClick={() => setOpen(false)}>
               {e.icon}<span>{e.label}</span>
@@ -1069,7 +1083,7 @@ export function MorePage({ me, side }: { me: Me; side: Side }) {
       <TopBar><span className="here">More</span></TopBar>
       <div className="wp-page">
         <div className="vp-phoneswitch"><PlaceSwitch /></div>
-        <div className="wp-morelist glass">
+        <div className="wp-morelist glass" data-trail-start>
           {rows.map((r, i) => (
             <div key={r.title} style={{ display: "contents" }}>
               {i > 0 && <hr className="wp-divider" style={{ background: "var(--border-faint)" }} />}
@@ -1096,13 +1110,17 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
   const { openSidebar, peekSidebar, overlay, trail, openSearch, canSearch, bell, side, inApp } = useShell();
   const owner = inApp && side === "owner";
   const ref = useRef<HTMLElement>(null);
+  // C-201: inside the app the crumbs before the page's name are the path you clicked (lib/trail.ts), else the page's own place.
+  const { path, search } = useLocation();
+  const url = path + search;
+  const own = inApp ? readCrumbs(children, path) : null;
+  const at = own && resolveSteps({ steps: clickedSteps(), own: own.steps, here: own.here, url, menu: trail });
   // D172: a crumb that is one of the menu's own places gets a small arrow that opens the pages beside it.
-  const crumbs: React.ReactNode = overlay || !trail.length ? children : Children.toArray(children).flatMap((el): React.ReactNode[] => {
-    if (!isValidElement(el)) return [el];
-    const pr = el.props as { href?: string; className?: string; children?: unknown };
-    const hit = el.type === "a" ? trail.find((c) => c.to === pr.href)
-      : el.type === "span" && /\bhere\b/.test(pr.className ?? "") && typeof pr.children === "string" ? trail.find((c) => c.label === pr.children) : undefined;
-    return hit ? [el, <CrumbMenu key={`cm:${hit.to}`} crumb={hit} />] : [el];
+  const crumbs: React.ReactNode = own && at ? drawCrumbs(own, at.steps, path, overlay ? [] : trail) : children;
+  useEffect(() => {
+    if (!at) return;
+    keepSteps();
+    showSteps({ url, steps: at.steps, self: own!.self, label: ref.current?.querySelector(".crumbs .here")?.textContent?.trim() ?? "", up: at.up });
   });
   // M5 (C-040): the page's name (its last crumb) goes to this section's recents strip; checked after every render, since
   // the name often arrives once the page's data loads. Owner only, kept in this browser.
@@ -1141,12 +1159,68 @@ export function TopBar({ children, right, className }: { children: React.ReactNo
     </header>
   );
 }
+
+// ---------- the crumbs (C-201) ----------
+/** What a page wrote in its top bar, sorted: what comes before the crumbs (a logo), the pages it says it sits under, and
+ *  the rest: its own page's crumbs (a project's name on one of its tabs), its name and whatever follows. */
+type OwnCrumbs = { head: React.ReactNode[]; steps: Step[]; self: Step[]; els: Map<string, React.ReactElement>; rest: React.ReactNode[]; here: string };
+const flat = (n: React.ReactNode): React.ReactNode[] => Children.toArray(n).flatMap((el) => (isValidElement(el) && el.type === Fragment ? flat((el.props as { children?: React.ReactNode }).children) : [el]));
+const textOf = (n: React.ReactNode): string => Children.toArray(n).map((x) => (isValidElement(x) ? textOf((x.props as { children?: React.ReactNode }).children) : String(x))).join("");
+export function readCrumbs(children: React.ReactNode, path: string): OwnCrumbs {
+  const out: OwnCrumbs = { head: [], steps: [], self: [], els: new Map(), rest: [], here: "" };
+  let begun = false, named = false;
+  for (const el of flat(children)) {
+    const pr = isValidElement(el) ? el.props as { href?: string; className?: string; children?: React.ReactNode; "aria-label"?: string } : {};
+    const type = isValidElement(el) ? el.type : "text", cls = pr.className ?? "";
+    if (named) { out.rest.push(el); continue; }
+    if (/\bhere\b/.test(cls)) { named = true; out.here = textOf(pr.children).trim(); out.rest.push(el); continue; }
+    if (type === Sep) { if (!begun) out.head.push(el); else if (out.rest.length) out.rest.push(el); continue; }
+    const crumb = (type === "a" && !!pr.href && !pr["aria-label"]) || (type === "span" && /^(secondary)?$/.test(cls));
+    if (!crumb) { (begun ? out.rest : out.head).push(el); continue; }
+    begun = true;
+    const s: Step = { ...(type === "a" ? { to: pr.href } : {}), label: textOf(pr.children).trim() };
+    if (s.to && samePage(s.to, path)) { out.rest.push(el); out.self.push(s); continue; }
+    out.steps.push(s);
+    if (s.to) out.els.set(s.to, el as React.ReactElement);
+  }
+  return out;
+}
+function drawCrumbs(own: OwnCrumbs, steps: Step[], path: string, menu: TrailCrumb[]): React.ReactNode[] {
+  const { first, middle, last } = foldSteps(steps);
+  const one = (s: Step, i: number) => {
+    const mine = s.to ? own.els.get(s.to)?.props as { onContextMenu?: React.MouseEventHandler } | undefined : undefined; // a right-click menu the page gave it
+    const hit = menu.find((c) => c.to === s.to), key = `${i}:${s.to ?? s.label}`;
+    return [
+      s.to && !samePage(s.to, path) ? <a key={key} className="cstep" title={s.label} {...linkProps(s.to)} onContextMenu={mine?.onContextMenu}>{s.label}</a> : <span key={key} className="cstep secondary">{s.label}</span>,
+      hit && <CrumbMenu key={`cm:${key}`} crumb={hit} />, <Sep key={`s:${key}`} />,
+    ];
+  };
+  const list = (label: string, of: Step[], cls: string) => [
+    <Menu key={cls} label={label} trigger={(p) => <button {...p} type="button" className={`crumb-more ${cls}`} aria-label={label}>…</button>}>
+      {of.map((s, i) => (s.to ? <MenuItem key={i} onSelect={() => navigate(s.to!)}>{s.label}</MenuItem> : null))}
+    </Menu>, <Sep key={`s:${cls}`} />,
+  ];
+  const linked = steps.some((s) => s.to);
+  const rest = own.rest.flatMap((el) => {
+    const pr = isValidElement(el) ? el.props as { className?: string; children?: unknown } : {};
+    const hit = isValidElement(el) && el.type === "span" && /\bhere\b/.test(pr.className ?? "") && typeof pr.children === "string" ? menu.find((c) => c.label === pr.children) : undefined;
+    return hit ? [el, <CrumbMenu key={`cm:here:${hit.to}`} crumb={hit} />] : [el];
+  });
+  const out = [
+    ...own.head,
+    ...(linked ? list("The pages you came through", steps, "all") : []), // a crowded bar shows this in place of the crumbs (newlook.css)
+    ...first.flatMap(one), ...(middle.length ? list("The pages in between", middle, "mid") : []), ...last.flatMap((s) => one(s, steps.length - 1)),
+    ...rest,
+  ];
+  const end = out.at(-1);
+  return isValidElement(end) && end.type === Sep ? out.slice(0, -1) : out; // the name is still loading
+}
 function CrumbMenu({ crumb }: { crumb: TrailCrumb }) {
   return (
     <Menu label={`${crumb.label}: pages`} trigger={(p) => (
       <button {...p} type="button" className="crumb-menu" aria-label={`Pages beside ${crumb.label}`}><Icon name="chevron-down" size={14} /></button>
     )}>
-      {crumb.options.map((o) => <MenuItem key={o.to} checked={o.current} onSelect={() => navigate(o.to)}>{o.label}</MenuItem>)}
+      {crumb.options.map((o) => <MenuItem key={o.to} checked={o.current} onSelect={() => jump(o.to)}>{o.label}</MenuItem>)}
     </Menu>
   );
 }
@@ -1173,7 +1247,7 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((p) => ({ key: p._id, to: `/projects/${p._id}`, kind: "project", title: projectLabel(p), sub: `${p.videoCount} video${p.videoCount === 1 ? "" : "s"}` }));
   const rows = (tab === "videos" ? vids : tab === "projects" ? projs : [...vids.slice(0, needle ? 8 : 5), ...projs.slice(0, needle ? 6 : 4)]).slice(0, 14);
-  const go = (r: Row | undefined) => { if (!r) return; onClose(); navigate(r.to); };
+  const go = (r: Row | undefined) => { if (!r) return; onClose(); jump(r.to); };
 
   return (
     <Modal onClose={onClose} label="Search" width={560}>
@@ -1218,5 +1292,5 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
 function PlatformItem() {
   const admin = useQuery(api.platform.me, {})?.admin;
   if (!admin) return null;
-  return <MenuItem icon={<Icon name="building" size={20} />} onSelect={() => navigate("/admin")}>Platform admin</MenuItem>;
+  return <MenuItem icon={<Icon name="building" size={20} />} onSelect={() => jump("/admin")}>Platform admin</MenuItem>;
 }

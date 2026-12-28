@@ -53,6 +53,48 @@ export function coverOf(all: GFolder[], f: GFolder): GFile | null {
   const files = under(all, f._id).flatMap((i) => i.assets);
   return files.find((x) => x._id === f.coverId) ?? files.find((x) => x.thumb) ?? files.find((x) => x.media === "photo") ?? null;
 }
+/** Up to three pictures for a folder's front (C-199): its own first, then others inside; one that has no picture yet only
+ *  makes up the number, so two files always show as two. */
+export function peeksOf(all: GFolder[], f: GFolder): GFile[] {
+  const first = coverOf(all, f), rest = under(all, f._id).flatMap((i) => i.assets).filter((x) => x._id !== first?._id);
+  return [...(first ? [first] : []), ...rest.filter((x) => x.thumb), ...rest.filter((x) => !x.thumb)].slice(0, 3);
+}
+
+// ---------- the list of folders (C-200) ----------
+
+export type Row = { depth: number } & ({ folder: GFolder; open: boolean } | { file: GFile } | { empty: string });
+/** The rows of the list: a folder, then (when it's open) what's inside it, one step further in. */
+export function rowsOf(all: GFolder[], folders: GFolder[], files: GFile[], open: Set<string>, by: SortBy, depth = 0): Row[] {
+  if (depth > 20) return [];
+  return [...folders.flatMap((folder): Row[] => {
+    if (!open.has(folder._id)) return [{ depth, folder, open: false }];
+    const inside = rowsOf(all, sortedFolders(kidsOf(all, folder._id), by), sorted(folder.assets, by), open, by, depth + 1);
+    return [{ depth, folder, open: true }, ...(inside.length ? inside : [{ depth: depth + 1, empty: folder._id }])];
+  }), ...files.map((file) => ({ depth, file }))];
+}
+/** What's ticked, without anything that comes along inside a ticked folder. */
+export function topPicks(all: GFolder[], ids: string[]): string[] {
+  const set = new Set(ids);
+  return ids.filter((id) => {
+    const f = all.find((x) => x._id === id), home = f ? f.parentId : all.find((x) => x.assets.some((y) => y._id === id))?._id ?? null;
+    return !pathOf(all, home).some((x) => set.has(x._id));
+  });
+}
+/** What a download of the ticked things holds (C-202). One folder is that folder, the same as its own Download folder;
+ *  anything else goes under `name`, the page they were picked on. `folder`: a folder was picked, so it arrives as one
+ *  even with a single file in it. */
+export function takeOf(all: GFolder[], ids: string[], root: string | null, name: string): { set: Array<{ file: GFile; dir: string[] }>; name: string; folder: boolean } {
+  const picks = topPicks(all, ids), folderOf = (id: string) => all.find((x) => x._id === id);
+  const only = picks.length === 1 ? folderOf(picks[0]) : undefined;
+  if (only) return { set: filesUnder(all, only._id, root), name: only.title, folder: true };
+  const set = picks.flatMap((id) => {
+    const f = folderOf(id);
+    if (f) return filesUnder(all, f._id, root).map((x) => ({ ...x, dir: [f.title, ...x.dir] }));
+    const file = all.flatMap((x) => x.assets).find((x) => x._id === id);
+    return file ? [{ file, dir: [] }] : [];
+  });
+  return { set, name, folder: picks.some((id) => !!folderOf(id)) };
+}
 
 // ---------- sorting ----------
 

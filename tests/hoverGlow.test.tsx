@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import { clickableAt, glowBox, HoverGlow } from "../src/ui/HoverGlow";
+import { clickableAt, glowBox, glowShape, HoverGlow } from "../src/ui/HoverGlow";
 
 const box = (el: Element, w = 120, h = 36) => { (el as HTMLElement).getBoundingClientRect = () => ({ width: w, height: h, left: 0, top: 0, right: w, bottom: h, x: 0, y: 0, toJSON: () => ({}) }); return el; };
 const make = (html: string) => { document.body.innerHTML = html; document.querySelectorAll("*").forEach((e) => box(e)); return (sel: string) => document.querySelector(sel)!; };
@@ -106,6 +106,56 @@ describe("the highlight's size (Dec 17: Heston, \"the selector boxes all need to
     expect(glowBox({ left: 100, top: 50, width: 16, height: 16 }, look([0, 0, 0, 0]))).toEqual({ left: 94, top: 46, width: 28, height: 24 });
     const row = { left: 8, top: 100, width: 223, height: 28 };
     expect(glowBox(row, look([4, 8, 4, 28]))).toEqual({ left: 8, top: 100, width: 223, height: 28 });
+  });
+});
+
+describe("the highlight fits where it stands (C-198, Dec 28: Heston, \"the hovering box crosses over lines\")", () => {
+  /** Lay out a page by hand: [selector, left, top, width, height]. */
+  const lay = (html: string, at: Array<[string, number, number, number, number]>) => {
+    document.body.innerHTML = html;
+    for (const [sel, left, top, width, height] of at) (document.querySelector(sel) as HTMLElement).getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
+    return (sel: string) => { const g = glowShape(document.querySelector(sel) as HTMLElement)!; return { box: [g.left, g.top, g.width, g.height], corners: g.corners }; };
+  };
+  it("G6 a row's link takes the row's shape, with its arrow and its ... beside it (the Delivery menu)", () => {
+    const at = lay(`<div id="row" style="border-radius:7px"><button id="arrow">v</button><a id="link" href="/x">Flagship film</a><button id="more">...</button></div>`,
+      [["#row", 8, 100, 228, 30], ["#arrow", 22, 100, 20, 30], ["#link", 42, 100, 166, 30], ["#more", 208, 102, 26, 26]]);
+    expect(at("#link")).toEqual({ box: [8, 100, 228, 30], corners: "7px" });
+    const small = at("#arrow").box; // the arrow keeps its own box, inside the row
+    expect(small[1]).toBeGreaterThanOrEqual(100); expect(small[1] + small[3]).toBeLessThanOrEqual(130);
+  });
+  it("G7 a button over a whole tile takes the tile's edge and corners (the Logo button)", () => {
+    const at = lay(`<div id="tile" style="border-radius:18px"><button id="b" style="padding:0;border:0;background:none">Logo</button></div>`, [["#tile", 50, 50, 84, 84], ["#b", 50, 50, 84, 84]]);
+    expect(at("#b")).toEqual({ box: [50, 50, 84, 84], corners: "18px" });
+  });
+  it("G8 two halves of one pill stay halves", () => {
+    const at = lay(`<div id="pill" style="border-radius:9px"><button id="a" style="padding:0;border:0;background:none">One</button><button id="b">Two</button></div>`, [["#pill", 0, 50, 200, 30], ["#a", 0, 50, 100, 30], ["#b", 100, 50, 100, 30]]);
+    expect(at("#a").box[2]).toBeLessThan(120);
+    const icons = lay(`<div id="pill" style="border-radius:9px"><button id="a" style="padding:0;border:0;background:none">1</button><button id="b">2</button></div>`, [["#pill", 0, 50, 68, 32], ["#a", 2, 52, 32, 28], ["#b", 34, 52, 32, 28]]);
+    expect(icons("#a").box[2]).toBeLessThan(45); // icons as small as a row's arrow, too
+  });
+  it("G9 words between two dividers keep their room at the sides and stop at the lines", () => {
+    const at = lay(`<div id="up" style="border-bottom:1px solid red"></div><div id="row"><a id="a" href="/x">Words</a></div><div id="down" style="border-top:1px solid red"></div>`,
+      [["#up", 0, 60, 300, 40], ["#row", 0, 100, 300, 20], ["#a", 40, 101, 60, 18], ["#down", 0, 120, 300, 40]]);
+    expect(at("#a").box).toEqual([34, 100, 72, 20]);
+  });
+  it("G10 a row in a card stays inside its line, off its own divider, and follows the card's corner", () => {
+    const at = lay(`<div id="card" style="border:1px solid red;border-radius:16px"><a id="a" href="/x" style="padding:10px 12px;border-bottom:1px solid red">Row</a></div>`, [["#card", 0, 0, 400, 200], ["#a", 1, 1, 398, 40]]);
+    const g = at("#a");
+    expect(g.box).toEqual([1, 1, 398, 40]);
+    expect(g.corners).toBe("15px 15px 10px 10px");
+  });
+  it("G11 a row half scrolled away is lit only where it shows, and not at all once it's gone", () => {
+    lay(`<div id="list" style="overflow-y:auto"><a id="a" href="/x" style="padding:8px">Row</a></div>`, [["#list", 0, 100, 300, 200], ["#a", 0, 80, 300, 40]]);
+    const g = glowShape(document.querySelector("#a") as HTMLElement)!;
+    expect([g.top, g.height]).toEqual([100, 20]);
+    lay(`<div id="list" style="overflow-y:auto"><a id="a" href="/x">Row</a></div>`, [["#list", 0, 100, 300, 200], ["#a", 0, 20, 300, 40]]);
+    expect(glowShape(document.querySelector("#a") as HTMLElement)).toBeNull();
+  });
+  it("G12 a row half under a bar that stays put is lit only below it", () => {
+    const from = document.elementFromPoint;
+    lay(`<div id="bar" style="position:sticky"><i id="in">Sort</i></div><a id="a" href="/x" style="padding:8px">Row</a>`, [["#bar", 0, 0, 300, 50], ["#a", 0, 30, 300, 40]]);
+    document.elementFromPoint = (_x, y) => document.querySelector(y < 50 ? "#in" : "#a");
+    try { const g = glowShape(document.querySelector("#a") as HTMLElement)!; expect([g.top, g.height]).toEqual([50, 20]); } finally { document.elementFromPoint = from; }
   });
 });
 

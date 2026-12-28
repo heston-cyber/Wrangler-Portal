@@ -46,12 +46,12 @@ export const KIND_ICON: Record<Kind, IconName> = { video: "video", photo: "image
 
 /** A file's picture on a card: the small one made for it; for a photo without one yet, the photo itself once it's on
  *  screen; else an icon of what it is. */
-export function Pic({ file, big }: { file: Pick<GFile, "_id" | "name" | "thumb" | "media">; big?: boolean }) {
+export function Pic({ file, big, small: only }: { file: Pick<GFile, "_id" | "name" | "thumb" | "media">; big?: boolean; /** never fetch the whole photo for this one */ small?: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(false);
   const [bad, setBad] = useState<string | null>(null);
   const small = file.thumb && file.thumb !== bad ? file.thumb : null;
-  const ask = !small && file.media === "photo" && seen;
+  const ask = !small && !only && file.media === "photo" && seen;
   const { url } = useView(file._id, undefined, ask);
   const src = small ?? (url && url !== bad ? url : null);
   useEffect(() => {
@@ -80,8 +80,9 @@ export function Watermark({ mark, scale = 1 }: { mark: Mark | null | undefined; 
 
 type Take = { file: GFile; dir?: string[] };
 
-/** Downloads for a page: one file, or a set as one zip built in the browser (nothing is zipped on the server). A set too
- *  big for one zip is saved into a folder the person picks, where the browser can do that. */
+/** Downloads for a page (C-202): one file comes as itself; a set, or a folder, as one zip that opens into one folder of
+ *  its own name. The zip is built in the browser (nothing is zipped on the server). A set too big for one zip is saved
+ *  into a folder the person picks, where the browser can do that. */
 export function useDownloads(show: (m: string) => void) {
   const get = useAction(api.delivery.assetUrl);
   const noted = useMutation(api.delivery.downloaded); // for the owner's list of who downloaded what
@@ -104,9 +105,11 @@ export function useDownloads(show: (m: string) => void) {
     } catch (e) { failed(e); } finally { setBusy(null); }
   };
 
-  const many = async (set: Take[], name: string) => {
+  /** `folder`: a folder was asked for, so it comes as one even with a single file in it. */
+  const many = async (set: Take[], name: string, folder = false) => {
     if (busy || !set.length) return;
-    if (set.length === 1) return one(set[0].file);
+    const lone = set.length === 1 ? set[0].file : null;
+    if (lone && !folder) return one(lone);
     const sizes = set.map((x) => x.file.size), total = sizes.every((n) => n) ? sizes.reduce((a: number, n) => a + (n ?? 0), 0) : null;
     const files = set.map(({ file, dir }) => ({
       url: async () => { const l = await get({ ...args(file), use: "download" }); return { url: l.url, name: l.name, fallback: l.fallback }; },
@@ -114,16 +117,18 @@ export function useDownloads(show: (m: string) => void) {
     }));
     const inMemory = !canStreamToDisk();
     if (inMemory && isHandheld() && (total ?? Infinity) > PHONE_MEMORY_LIMIT) {
+      if (lone) return one(lone); // a folder of one big file: the file itself still saves
       show(`That's ${total ? bytesText(total) : "a lot"}, more than a phone can save in one go. Save files one at a time, or open this on a computer to take them all.`);
       return;
     }
     const tooBig = (total ?? 0) > (inMemory ? 2e9 : ZIP_LIMIT); // a browser that can't save as it goes holds the whole zip in memory
+    if (tooBig && lone && (inMemory || !("showDirectoryPicker" in window))) return one(lone);
     if (tooBig && !inMemory && !("showDirectoryPicker" in window)) { show("That's more than one zip can hold. Download the folders one at a time."); return; }
     if (tooBig && inMemory) { show(`That's ${bytesText(total ?? 0)}, more than this browser can save in one go. Use Chrome or Edge, or download the folders one at a time.`); return; }
     setBusy({ done: 0, total: total ?? 0, file: name, files: 1, ofFiles: files.length });
     try {
-      const r = tooBig ? await saveToFolder(files, name, setBusy) : await downloadZip(files, `${name}.zip`, setBusy, { skip: true });
-      if (r) show(`Downloaded ${plural(files.length - r.missed.length, "file")}${r.missed.length ? `. ${plural(r.missed.length, "file")} couldn't be reached: ${r.missed.slice(0, 3).join(", ")}${r.missed.length > 3 ? " and more" : ""}` : ""}${copiesText(r.copies)}`);
+      const r = tooBig ? await saveToFolder(files, name, setBusy) : await downloadZip(files.map((f) => ({ ...f, dir: [name, ...(f.dir ?? [])] })), `${name}.zip`, setBusy, { skip: true });
+      if (r) show(`Downloaded the folder “${name}” with ${plural(files.length - r.missed.length, "file")}${tooBig ? "" : ". Open the zip to see it"}${r.missed.length ? `. ${plural(r.missed.length, "file")} couldn't be reached: ${r.missed.slice(0, 3).join(", ")}${r.missed.length > 3 ? " and more" : ""}` : ""}${copiesText(r.copies)}`);
     } catch (e) { failed(e); } finally { setBusy(null); }
   };
 
