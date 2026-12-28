@@ -3,6 +3,7 @@
 //   CT1 the path: grows with clicks, starts again from the menu, goes back when a page in it is opened again, and pages side by side replace each other
 //   CT2 a page opened with no clicks shows its own place, by the menu's names
 //   CT3 the top bar in the app: Review › All cuts › the cut, back and forward, a refresh, a crowded path
+//   CT5 (Heston, Dec 28: "doubled up breadcrumbs") moving around inside a page never adds to the path, and no page is in it twice
 //   CT4 it stays private: nothing on a share link, nothing after sign-out or in another business, never sent anywhere
 import { readFileSync } from "node:fs";
 import { act, useState } from "react";
@@ -17,7 +18,7 @@ vi.mock("convex/react", async (orig) => ({
 
 import { ShellContext, TopBar, Sep, clickPath, ownerItems, readCrumbs, trailOf } from "../src/shell/Shell";
 import { linkProps, navigate, useLocation } from "../src/lib/router";
-import { cameFrom, clearTrail, clickedSteps, foldSteps, resolveSteps, stepsAfter, type Shown, type Step } from "../src/lib/trail";
+import { cameFrom, clearTrail, clickedSteps, foldSteps, resolveSteps, stepsAfter, tidy, type Shown, type Step } from "../src/lib/trail";
 import { setPlace } from "../src/lib/place";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -99,10 +100,34 @@ const PAGES: Record<string, { own: React.ReactNode; links: string[] }> = {
   "/v/1": { own: <><a href="/" aria-label="Home">logo</a><Sep /><a href="/review/overview">Review</a><Sep /><a href="/review/library">All cuts</a><Sep /><span className="here">First cut</span><span className="chip">v2</span></>, links: ["/v/2", "/projects/1"] },
   "/v/2": { own: <><a href="/review/overview">Review</a><Sep /><a href="/review/library">All cuts</a><Sep /><span className="here">Second cut</span></>, links: [] },
   "/projects/1": { own: <><a href="/projects">Projects</a><Sep /><span className="here">Launch</span></>, links: ["/projects/1?cuts", "/clients/u"] },
+  "/delivery": { own: <span className="here">Delivery</span>, links: ["/delivery/p"] },
+  "/delivery/p": { own: <><a href="/delivery">Delivery</a><Sep /><a href="/delivery?area=clients&client=u">united turf</a><Sep /><span className="here">UTT</span></>, links: ["/delivery/p?folder=a", "/delivery/p?folder=b", "/delivery/p", "/v/1"] },
   "/clients/u": { own: <><a href="/clients">Companies</a><Sep /><span className="here">UTT</span></>, links: [] },
 };
 const TAB = <><a href="/projects">Projects</a><Sep /><a href="/projects/1">Launch</a><Sep /><span className="here">Cuts</span></>;
 const base = { openSidebar: () => {}, peekSidebar: () => {}, openSearch: () => {}, overlay: false, trail: [], canSearch: false, bell: false, side: "owner" as const };
+
+describe("CT5 a page is in the path once", () => {
+  const D: Step = { to: "/delivery", label: "Delivery" }, UTT: Step = { to: "/delivery?area=clients&client=u", label: "united turf & track" };
+  const show = (steps: Step[] | null) => names(resolveSteps({ steps, own: [D, UTT], here: "United Turf and Track", url: "/delivery/p?folder=f" }).steps);
+  it("a path that was kept with repeats comes out clean", () => {
+    expect(show([D, D, D, D, D, D, D, UTT])).toBe("Delivery › united turf & track");
+    expect(show([{ to: UTT.to, label: "Delivery" }])).toBe("Delivery › united turf & track");
+    expect(show([CUTS, D, D, UTT])).toBe("All cuts › Delivery › united turf & track");
+    expect(names(resolveSteps({ steps: [D, D, UTT, { to: "/delivery/p", label: "Launch" }], own: [], here: "Cut", url: "/v/1" }).steps)).toBe("Delivery › united turf & track › Launch");
+  });
+  it("a page's tabs with its name are the page; a client and its project with one name are two", () => {
+    const work: Step = { to: "/work", label: "Tasks" }, all: Step = { to: "/work/all", label: "Tasks" };
+    expect(names(resolveSteps({ steps: [work, all], own: [], here: "To-do lists", url: "/work/lists" }).steps)).toBe("Tasks");
+    expect(names(resolveSteps({ steps: [work], own: [], here: "Tasks", url: "/work/all" }).steps)).toBe("");
+    expect(names(tidy([{ to: "/clients/u", label: "UTT" }, { to: "/projects/1", label: "UTT" }]))).toBe("UTT › UTT");
+  });
+  it("on a phone, a long path stays on one line", () => {
+    const p = clickPath([REVIEW, CUTS, { to: "/v/1", label: "Cut" }, { to: "/projects/1", label: "Launch" }], [], "/clients/u");
+    expect(p.map((c) => c.label)).toEqual(["Review", "…", "Launch"]);
+    expect(p[1].options!.map((o) => o.to)).toEqual(["/review/library", "/v/1"]);
+  });
+});
 
 describe("CT3 the top bar", () => {
   let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
@@ -151,6 +176,16 @@ describe("CT3 the top bar", () => {
     tap("#menu-cuts");
     expect(clickedSteps()).toBeNull();
     expect(crumbs()).toBe("Review › All cuts");
+  });
+  it("CT5 opening folders in a delivery adds nothing, opened by its address or from its client", async () => {
+    draw();
+    for (const from of ["/delivery/p", "/delivery?area=clients&client=u"]) {
+      act(() => navigate(from, { start: true }));
+      if (from !== "/delivery/p") go("/delivery/p");
+      for (let i = 0; i < 4; i++) for (const to of ["/delivery/p?folder=a", "/delivery/p?folder=b", "/delivery/p"]) { go(to); expect(crumbs()).toBe("Delivery › united turf › UTT"); }
+      await back(); expect(crumbs()).toBe("Delivery › united turf › UTT");
+      go("/v/1"); expect(crumbs()).toBe("logo › Delivery › united turf › UTT › First cut › v2");
+    }
   });
   it("the menu's link to the page that is open starts it again there", () => {
     draw(); go("/v/1"); act(() => navigate("/projects/1")); act(() => navigate("/review/library"));

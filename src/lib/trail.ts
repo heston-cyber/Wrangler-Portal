@@ -23,6 +23,19 @@ const sameAddress = (a?: string, b?: string) => {
 };
 const keyOf = (s?: Step) => (s ? `${s.label}|${s.to ? bare(s.to) : ""}` : undefined);
 
+/** One page under one name: the same page, or a tab of it (All tasks, under Tasks). A client and its project may share a name. */
+const sameStep = (a: Step, b: Step) => {
+  if (a.label !== b.label) return false;
+  if (!a.to || !b.to) return a.to === b.to;
+  const [x, y] = [bare(a.to), bare(b.to)];
+  return x === y || y.startsWith(`${x}/`) || x.startsWith(`${y}/`);
+};
+/** A page is in the path once: coming to it again goes back to it. Also cleans a path kept before this rule. */
+export const tidy = (path: Step[]): Step[] => path.reduce<Step[]>((out, s) => {
+  const i = out.findIndex((o) => sameStep(o, s));
+  return [...(i < 0 ? out : out.slice(0, i)), s];
+}, []);
+
 /** The path for `to`, opened by a click on the page `at`. Null: the page's own place. */
 export function stepsAfter(at: Shown, to: string, via: Step[] = []): Step[] | null {
   if (bare(to) === "/") return null;
@@ -34,7 +47,7 @@ export function stepsAfter(at: Shown, to: string, via: Step[] = []): Step[] | nu
   const chain = samePage(at.up?.to, to) ? [...at.steps] : [...at.steps, ...me];
   for (const v of via) if (!chain.some((s) => samePage(s.to, v.to) || s.label === v.label)) chain.push(v);
   const seen = chain.findIndex((s) => samePage(s.to, to));
-  const path = seen < 0 ? chain : chain.slice(0, seen);
+  const path = tidy(seen < 0 ? chain : chain.slice(0, seen));
   return !path.length ? null : path.length > MAX ? [path[0], ...path.slice(1 - MAX)] : path;
 }
 
@@ -51,11 +64,12 @@ export function resolveSteps({ steps, own, here, url, menu = [] }: { steps: Step
   if (home.at(-1)?.label === here) home = home.slice(0, -1);
   const up = home.at(-1), last = steps?.at(-1);
   if (!steps || !last) return { steps: home, up };
-  let path = steps;
+  let path = tidy(steps);
   // Pages side by side (two settings, two cuts of the same list, a new proposal and what it became) replace each other.
   if (last.up === keyOf(up) && (up || last.label === here)) path = path.slice(0, -1);
   // Its parent is one view of a page (a client's folder in Delivery): keep the page's own steps down to that view.
-  else if (up && sameAddress(last.to, up.to)) path = path.length > 1 ? [...path.slice(0, -1), ...home.slice(home.findIndex((s) => samePage(s.to, up.to)))] : home;
+  else if (up && sameAddress(last.to, up.to)) path = path.length > 1 ? tidy([...path.slice(0, -1), ...home.slice(home.findIndex((s) => samePage(s.to, up.to)))]) : home;
+  if (path.length && sameStep(path[path.length - 1], { to: url, label: here })) path = path.slice(0, -1); // this page, under its own name
   return { steps: path.length ? path : home, up };
 }
 
@@ -105,7 +119,8 @@ if (typeof window !== "undefined") {
 export function openWith(to: string, { start, via }: { start?: boolean; via?: Step[] } = {}): { wpTrail: Kept } | null {
   keepSteps();
   const now: Shown = shown && samePage(shown.url, urlNow()) ? { ...shown, url: urlNow() } : { url: urlNow(), steps: clickedSteps() ?? [], label: "" };
-  const steps = start ? (via?.length ? via : null) : stepsAfter(now, to, via);
+  // Moving inside a page (a folder of a delivery) keeps the path that was clicked, not what the bar made of it: that would be worked out again, on top.
+  const steps = start ? (via?.length ? via : null) : samePage(now.url, to) && !via?.length ? clickedSteps() : stepsAfter(now, to, via);
   kept = steps && { tag: tag(), steps };
   at = to;
   return kept && { wpTrail: kept };

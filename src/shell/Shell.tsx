@@ -659,7 +659,7 @@ function Sidebar({ me, side, items, logo, bizName, subtitle, recent, drawer, too
   const acctPerms = usePerms();
   // Step 7: in a short window the menu scrolls; move it so the page you're on shows (after its layer has opened).
   useEffect(() => {
-    const t = window.setTimeout(() => { document.querySelector<HTMLElement>(".wp-side .scroll [aria-current='page']")?.scrollIntoView({ block: "nearest" }); }, 60);
+    const t = window.setTimeout(() => { document.querySelector<HTMLElement>(".wp-side .scroll [aria-current='page']")?.scrollIntoView?.({ block: "nearest" }); }, 60);
     return () => window.clearTimeout(t);
   }, [path, search, drawer]); // D247: also when only the project tab changes, and when the phone drawer opens
   // A layer opens by itself on its own pages; the chevron opens or closes it anywhere. Nov 18 (Heston): one menu open at a time:
@@ -859,13 +859,16 @@ export function trailOf(section: Item, sections: Item[], path: string, side: Sid
 }
 
 /** A crumb with `options` opens the pages beside it; one without (a page you clicked through, C-201) goes back to that page. */
-export function NavTrail({ crumbs, label }: { crumbs: (Omit<TrailCrumb, "options"> & { options?: Opt[] })[]; label: string }) {
+type PhoneCrumb = Omit<TrailCrumb, "options"> & { options?: Opt[]; fold?: boolean };
+export function NavTrail({ crumbs, label }: { crumbs: PhoneCrumb[]; label: string }) {
   return (
     <nav className="wp-trail" aria-label={label}>
       {crumbs.map((c, i) => (
         <Fragment key={`${i}:${c.to}`}>
           {i > 0 && <span className="tsep" aria-hidden>›</span>}
-          {!c.options ? <a className="tcrumb" {...linkProps(c.to)}><span>{c.label}</span></a> : <Menu label={`${c.label}: pages`} trigger={(p) => (
+          {c.fold ? <Menu label="The pages in between" trigger={(p) => <button {...p} type="button" className="tcrumb" aria-label="The pages in between">…</button>}>
+            {c.options!.map((o) => <MenuItem key={o.to} onSelect={() => navigate(o.to)}>{o.label}</MenuItem>)}
+          </Menu> : !c.options ? <a className="tcrumb" {...linkProps(c.to)}><span>{c.label}</span></a> : <Menu label={`${c.label}: pages`} trigger={(p) => (
             <button {...p} type="button" className="tcrumb" aria-current={i === crumbs.length - 1 ? "location" : undefined}>
               <span>{c.label}</span><Icon name="chevron-down" size={14} />
             </button>
@@ -879,10 +882,11 @@ export function NavTrail({ crumbs, label }: { crumbs: (Omit<TrailCrumb, "options
 }
 
 /** C-201: a phone's path when you clicked your way here: the pages you came through (the page's own name is its title), then
- *  this page when it's one of the menu's, so the pages beside it stay a tap away. */
-export function clickPath(steps: Step[], menu: TrailCrumb[], path: string) {
+ *  this page when it's one of the menu's, so the pages beside it stay a tap away. A long one folds its middle, to stay on one line. */
+export function clickPath(steps: Step[], menu: TrailCrumb[], path: string): PhoneCrumb[] {
   const here = menu.at(-1);
-  return [...steps.filter((s): s is Step & { to: string } => !!s.to).map((s) => ({ to: s.to, label: s.label, options: menu.find((c) => c.to === s.to)?.options })), ...(here && samePage(here.to, path) ? [here] : [])];
+  const all: PhoneCrumb[] = [...steps.filter((s): s is Step & { to: string } => !!s.to).map((s) => ({ to: s.to, label: s.label, options: menu.find((c) => c.to === s.to)?.options })), ...(here && samePage(here.to, path) ? [here] : [])];
+  return all.length <= 3 ? all : [all[0], { to: "", label: "…", fold: true, options: all.slice(1, -1).map((c) => ({ to: c.to, label: c.label, current: false })) }, all[all.length - 1]];
 }
 
 // Phones: the menu button, logo, search and the account; under it where you are (the crumbs).
