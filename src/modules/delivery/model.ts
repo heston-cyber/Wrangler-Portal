@@ -80,6 +80,21 @@ export function topPicks(all: GFolder[], ids: string[]): string[] {
     return !pathOf(all, home).some((x) => set.has(x._id));
   });
 }
+/** What a download of the ticked things holds (C-202). One folder is that folder, the same as its own Download folder;
+ *  anything else goes under `name`, the page they were picked on. `folder`: a folder was picked, so it arrives as one
+ *  even with a single file in it. */
+export function takeOf(all: GFolder[], ids: string[], root: string | null, name: string): { set: Array<{ file: GFile; dir: string[] }>; name: string; folder: boolean } {
+  const picks = topPicks(all, ids), folderOf = (id: string) => all.find((x) => x._id === id);
+  const only = picks.length === 1 ? folderOf(picks[0]) : undefined;
+  if (only) return { set: filesUnder(all, only._id, root), name: only.title, folder: true };
+  const set = picks.flatMap((id) => {
+    const f = folderOf(id);
+    if (f) return filesUnder(all, f._id, root).map((x) => ({ ...x, dir: [f.title, ...x.dir] }));
+    const file = all.flatMap((x) => x.assets).find((x) => x._id === id);
+    return file ? [{ file, dir: [] }] : [];
+  });
+  return { set, name, folder: picks.some((id) => !!folderOf(id)) };
+}
 
 // ---------- sorting ----------
 

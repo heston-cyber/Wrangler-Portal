@@ -7,7 +7,7 @@ import { Menu, MenuItem, MenuLabel, MenuSep, useContextMenu, useIsNarrow } from 
 import { Button, IconButton } from "../../ui/wp";
 import { bytesText } from "../../lib/download";
 import { Pic, useDownloads, useView, Watermark } from "./files";
-import { clock, countOf, filesUnder, insideText, KIND_NAME, kidsOf, pathOf, peeksOf, plural, rowsOf, sorted, sortedFolders, SORTS, tagOf, topPicks, under, type GFile, type GFolder, type GPage, type Kind, type Mark, type SortBy } from "./model";
+import { clock, countOf, filesUnder, insideText, KIND_NAME, kidsOf, pathOf, peeksOf, plural, rowsOf, sorted, sortedFolders, SORTS, tagOf, takeOf, topPicks, under, type GFile, type GFolder, type GPage, type Kind, type Mark, type SortBy } from "./model";
 import { Viewer, type Talking } from "./Viewer";
 
 /** What's being dragged on the owner's page (the tree and the page both take it). */
@@ -90,15 +90,10 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
       return p.includes(id) ? p.filter((x) => x !== id) : [...p, id];
     });
   };
-  const takeFolder = (f: GFolder) => void save.many(filesUnder(folders, f._id, root), f.title);
+  const takeFolder = (f: GFolder) => void save.many(filesUnder(folders, f._id, root), f.title, true);
   const takePicked = () => {
-    const set = taken.flatMap((id) => {
-      const f = folders.find((x) => x._id === id);
-      if (f) return filesUnder(folders, f._id, root).map((x) => ({ ...x, dir: [f.title, ...x.dir] }));
-      const x = fileOf(id);
-      return x ? [{ file: x, dir: [] as string[] }] : [];
-    });
-    void save.many(set, here?.title ?? page.title).then(clear);
+    const t = takeOf(folders, chosen, root, here?.title ?? page.title);
+    void save.many(t.set, t.name, t.folder).then(clear);
   };
   const fileActions = (x: GFile) => <>
     <MenuItem icon={<Icon name="eye" size={16} />} onSelect={() => onOpen(x._id)}>Open</MenuItem>
