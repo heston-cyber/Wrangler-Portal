@@ -201,7 +201,8 @@ export type ZipFile = {
 };
 /** The most one zip can hold: its lists count in 32 bits, so past 4 GB it wouldn't open. */
 export const ZIP_LIMIT = 4e9;
-const folderPath = (dir: string[] | undefined) => (dir ?? []).map((d) => `${safeName(d).replace(/^\.+$/, "folder")}/`).join("");
+// (Windows can't make a folder whose name ends in a dot, so "Acme Inc." loses it.)
+const folderPath = (dir: string[] | undefined) => (dir ?? []).map((d) => `${safeName(d).replace(/[. ]+$/, "") || "folder"}/`).join("");
 const openLink = async (f: ZipFile, skip: boolean) => {
   if (typeof f.url === "string") return { url: f.url, name: f.name, fallback: false };
   for (let tries = 0; ; tries++) {
