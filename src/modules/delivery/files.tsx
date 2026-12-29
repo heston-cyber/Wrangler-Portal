@@ -44,26 +44,28 @@ export function useView(assetId: string | null, versionId?: string, on = true) {
 
 export const KIND_ICON: Record<Kind, IconName> = { video: "video", photo: "image", audio: "volume", file: "document" };
 
-/** A file's picture on a card: the small one made for it; for a photo without one yet, the photo itself once it's on
- *  screen; else an icon of what it is. */
-export function Pic({ file, big, small: only }: { file: Pick<GFile, "_id" | "name" | "thumb" | "media">; big?: boolean; /** never fetch the whole photo for this one */ small?: boolean }) {
+/** A file's picture on a card: the small one made for it; without one (yet), the photo itself, or the video's own frame,
+ *  once it's on screen; else an icon of what it is. */
+export function Pic({ file, big, small: only }: { file: Pick<GFile, "_id" | "name" | "thumb" | "media">; big?: boolean; /** never fetch the whole file for this one */ small?: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(false);
   const [bad, setBad] = useState<string | null>(null);
   const small = file.thumb && file.thumb !== bad ? file.thumb : null;
-  const ask = !small && !only && file.media === "photo" && seen;
-  const { url } = useView(file._id, undefined, ask);
-  const src = small ?? (url && url !== bad ? url : null);
+  const own = !small && !only && (file.media === "photo" || file.media === "video");
+  const { url } = useView(file._id, undefined, own && seen);
+  const src = small ?? (own && url && url !== bad ? url : null);
   useEffect(() => {
     const el = box.current;
-    if (!el || seen || small || file.media !== "photo") return;
+    if (!el || seen || !own) return;
     const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setSeen(true); io.disconnect(); } }, { rootMargin: "200px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [seen, small, file.media]);
+  }, [seen, own]);
   return (
     <span className="dv-pic" ref={box}>
-      {src ? <img src={src} alt="" loading="lazy" draggable={false} onError={() => setBad(src)} /> : <span className="none"><Icon name={KIND_ICON[file.media]} size={big ? 24 : 20} />{big && <b>{tagOf(file.name)}</b>}</span>}
+      {!src ? <span className="none"><Icon name={KIND_ICON[file.media]} size={big ? 24 : 20} />{big && <b>{tagOf(file.name)}</b>}</span>
+        : small || file.media === "photo" ? <img src={src} alt="" loading="lazy" draggable={false} onError={() => setBad(src)} />
+        : <video src={`${src}#t=1`} muted playsInline preload="metadata" tabIndex={-1} aria-hidden onError={() => setBad(src)} /> /* #t: an iPhone draws nothing without it, and it's past a black first frame */}
     </span>
   );
 }
