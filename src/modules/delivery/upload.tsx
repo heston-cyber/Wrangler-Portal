@@ -102,18 +102,24 @@ export function usePictures(deliveryId: string) {
   return { save, ofFile };
 }
 
-/** Stills for videos added from Dropbox, one at a time while the page is open (the portal's server can't make them). */
+/** Stills for videos added from Dropbox (the portal's server can't make them): one at a time, and the ones waiting go on
+ *  when the owner opens another page of the portal. Closing the tab stops them; the rest are made at the next visit.
+ *  Until then a card shows the video's own frame (files.tsx, Pic). */
+const waiting = new Set<string>();
+let line: Promise<unknown> = Promise.resolve();
 export function useStills(deliveryId: string | null, want: Array<{ _id: string; name: string }>) {
   const convex = useConvex();
   const { ofFile } = usePictures(deliveryId ?? "");
-  const tried = useRef(new Set<string>()), busy = useRef(false);
-  const [n, again] = useState(0);
-  const next = deliveryId ? want.find((x) => !tried.current.has(x._id)) : undefined;
+  const tried = useRef(new Set<string>());
+  const ids = want.map((x) => x._id).join();
   useEffect(() => {
-    if (!next || busy.current) return;
-    busy.current = true; tried.current.add(next._id);
-    void convex.action(api.delivery.assetUrl, { assetId: next._id as Id<"deliveryAssets">, use: "view" }).then((l) => ofFile(next._id, l.url, next.name)).catch(() => {}).finally(() => { busy.current = false; again((x) => x + 1); });
-  }, [next?._id, n]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!deliveryId) return;
+    for (const x of want) {
+      if (tried.current.has(x._id) || waiting.has(x._id)) continue;
+      tried.current.add(x._id); waiting.add(x._id);
+      line = line.then(() => convex.action(api.delivery.assetUrl, { assetId: x._id as Id<"deliveryAssets">, use: "view" })).then((l) => ofFile(x._id, l.url, x.name)).catch(() => {}).finally(() => waiting.delete(x._id));
+    }
+  }, [deliveryId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 // ---------- the queue ----------

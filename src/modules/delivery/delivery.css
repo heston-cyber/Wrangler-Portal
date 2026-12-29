@@ -135,8 +135,10 @@ html.in-app .dv-shell { margin-top: 0 !important; }
 .dv-files.as-grid.z-s { grid-template-columns: repeat(auto-fill, minmax(min(140px, calc(33.33% - 6px)), 1fr)); gap: 8px; }
 .dv-files.as-grid.z-l { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 16px; }
 .dv-pic { position: absolute; inset: 0; display: block; }
-.dv-pic img { width: 100%; height: 100%; display: block; object-fit: contain; }
-.dv-files.px-fill .dv-pic img, .dv-files.as-list .dv-pic img { object-fit: cover; }
+.dv-pic :is(img, video) { width: 100%; height: 100%; display: block; object-fit: contain; }
+.dv-files:is(.px-fill, .as-list) .dv-pic :is(img, video) { object-fit: cover; }
+.dv-pic video { pointer-events: none; }
+.dv-pic:has(> .none) ~ .dv-mark { display: none; } /* no picture, nothing to mark */
 .dv-pic .none { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--text-secondary); }
 .shot:has(> .play) .dv-pic .none > * { display: none; } /* the play button stands there */
 .dv-pic .none b { font: 600 12px/16px var(--font-body); letter-spacing: .04em; }
@@ -293,7 +295,7 @@ html.in-app .dv-shell { margin-top: 0 !important; }
 .dv-view .wait { display: grid; place-items: center; width: 100%; height: 100%; } .dv-view .wait > * { grid-area: 1 / 1; } .dv-view .wait img { max-width: 100%; max-height: 100%; opacity: .45; }
 .dv-view :is(.cant, .sound) { display: grid; justify-items: center; gap: 10px; text-align: center; color: #bdbbb6; } .dv-view :is(.cant, .sound) b { color: #f1f0ee; } .dv-view .cant p { margin: 0; } .dv-view audio { width: min(420px, 80vw); margin-top: 10px; }
 .dv-view .nav { position: absolute; top: 50%; width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(40, 39, 37, .82); color: inherit; cursor: pointer; } .dv-view .nav.l { left: 10px; } .dv-view .nav.r { right: 10px; } .dv-view .nav:hover { background: #45433f; }
-.dv-view .film { display: flex; gap: 6px; padding: 12px 20px max(14px, env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; } .dv-view .film button { position: relative; flex: none; width: 72px; height: 48px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #262523; opacity: .5; cursor: pointer; color: #bdbbb6; } .dv-view .film button:first-child { margin-left: auto; } .dv-view .film button:last-child { margin-right: auto; } .dv-view .film button.on { opacity: 1; box-shadow: 0 0 0 2px #0e0e0e, 0 0 0 4px var(--accent); } .dv-view .film img { object-fit: cover; } .dv-view .film .none b { display: none; }
+.dv-view .film { display: flex; gap: 6px; padding: 12px 20px max(14px, env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; } .dv-view .film button { position: relative; flex: none; width: 72px; height: 48px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #262523; opacity: .5; cursor: pointer; color: #bdbbb6; } .dv-view .film button:first-child { margin-left: auto; } .dv-view .film button:last-child { margin-right: auto; } .dv-view .film button.on { opacity: 1; box-shadow: 0 0 0 2px #0e0e0e, 0 0 0 4px var(--accent); } .dv-view .film :is(img, video) { object-fit: cover; } .dv-view .film .none b { display: none; }
 .dv-view aside { flex: 0 0 320px; min-height: 0; overflow-y: auto; padding: 16px 20px; border-left: 1px solid #2c2b29; background: #161615; font-size: 14px; } .dv-view aside h2 { margin: 0 0 12px; font: 600 15px/21px var(--font-body); color: inherit; }
 .dv-view dl { margin: 0; } .dv-view dl div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid #2c2b29; } .dv-view dt { color: #a9a7a3; } .dv-view dd { margin: 0; text-align: right; }
 .dv-view .dim { margin: 0 0 12px; color: #a9a7a3; } .dv-view .err { margin: 0; color: #f0a59c; }

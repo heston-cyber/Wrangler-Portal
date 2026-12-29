@@ -133,7 +133,7 @@ export function Gallery({ page, folders, root = null, at, go, downloads, details
         <button type="button" className="hit" onClick={(e) => (selecting || e.metaKey || e.ctrlKey ? toggle(x._id, e.shiftKey) : onOpen(x._id))} aria-label={selecting ? `${on ? "Unselect" : "Select"} ${x.name}` : `Open ${x.name}`} aria-pressed={selecting ? on : undefined} />
         <span className="shot">
           <Pic file={x} big />
-          {display === "grid" && size !== "s" && x.thumb && <Watermark mark={mark} scale={0.35} />}
+          {display === "grid" && size !== "s" && (x.media === "photo" || x.media === "video") && <Watermark mark={mark} scale={0.35} />}
           {x.media === "video" && <span className="play" aria-hidden><Icon name="play" size={16} /></span>}
           {x.seconds ? <span className="len">{clock(x.seconds)}</span> : null}
           {x.published === false && <span className="new">New</span>}
