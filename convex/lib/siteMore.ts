@@ -2,15 +2,35 @@
 // built since the connector was. The same rules as siteActions.ts: what only the team sees is done directly, what reaches a
 // client, a vendor or anyone else happens when the owner asked for it in the chat, and money stays the owner's.
 import * as boards from "../boards";
+import * as budget from "../budget";
+import * as budgetBank from "../budgetBank";
+import * as budgetImport from "../budgetImport";
+import * as budgetTax from "../budgetTax";
 import * as calendarAccounts from "../calendarAccounts";
 import * as calendarSync from "../calendarSync";
 import * as channels from "../channels";
 import * as channelTools from "../channelTools";
 import * as lists from "../lists";
+import * as looks from "../looks";
 import * as meetings from "../meetings";
+import * as mktFiles from "../mktFiles";
+import * as mktFlow from "../mktFlow";
+import * as mktIdeas from "../mktIdeas";
+import * as mktJournal from "../mktJournal";
+import * as mktKits from "../mktKits";
+import * as mktPackets from "../mktPackets";
+import * as mktPeople from "../mktPeople";
+import * as mktThreads from "../mktThreads";
+import * as pictureLinks from "../pictureLinks";
+import * as pictures from "../pictures";
+import * as posts from "../posts";
+import * as publish from "../publish";
+import * as social from "../social";
+import * as sunPlanner from "../sunPlanner";
 import * as work from "../work";
 import * as workNotes from "../workNotes";
 import type { QueryCtx } from "../_generated/server";
+import { SITE } from "./site";
 import { ask, c, del, get, own, r, theirTask, type Args, type Entry } from "./siteEntry";
 
 /** An event with guests is on their calendars too: they see it change, emailed or not. */
@@ -23,6 +43,19 @@ const hasGuests = async (ctx: QueryCtx, a: Args) => {
 const clientReads = async (ctx: QueryCtx, a: Args) => {
   const ch = await get(ctx, "channels", a.channelId);
   return ch && ch.kind !== "team" ? "The people in this conversation, the client among them where it's theirs, see this at once." : null;
+};
+/** A packet whose link is on is what its client is looking at. */
+const openPacket = async (ctx: QueryCtx, a: Args) => {
+  const on = a.on as { table?: string; id?: string } | undefined;
+  const p = await get(ctx, "mktPackets", on ? (on.table === "mktPackets" ? on.id : null) : a.packetId);
+  return p?.share?.on ? "This packet's link is on: whoever has it sees the change at once." : null;
+};
+const packetLink = (token: unknown) => (typeof token === "string" ? { url: `${SITE()}/pk/${token}` } : { url: null });
+/** A post on the schedule goes up by itself: changing it changes what the public sees. */
+const onSchedule = async (ctx: QueryCtx, a: Args) => ((await get(ctx, "posts", a.postId))?.status === "scheduled" ? "This post is on the schedule: it goes up by itself, as it's changed here." : null);
+const crewSees = async (ctx: QueryCtx, a: Args) => {
+  const v = await get(ctx, "sunViews", a.id);
+  return (typeof a.shootId === "string" && a.shootId) || (a.shootId === undefined && v?.shootId) ? "The crew booked on that shoot can open this view." : null;
 };
 const TAKES_FILE = "(a photo or PDF site_upload stored)";
 const PAGE = "Its text is Markdown; keep any {task:…} and (file:…) marks as they are";
@@ -154,4 +187,178 @@ export const MORE: Record<string, Entry> = {
   "boards.setCell": c("work", boards.setCell, "Change one cell of an item (one on a task the client or a vendor sees is an ask)", { outside: theirTask }),
   "boards.removeGroup": del("work", boards.removeGroup, "Delete a group (its items move to the group in moveTo)"),
   "boards.removeColumn": del("work", boards.removeColumn, "Delete a column and what was in it"),
+
+  // ---- marketing: ideas, flows, kits, the Journal ----
+  "mktFiles.homes": r("marketing", mktFiles.homes, "The clients and projects marketing work can be for"),
+  "mktIdeas.list": r("marketing", mktIdeas.list, "Saved ideas, or the archive"),
+  "mktIdeas.search": r("marketing", mktIdeas.search, "Search ideas"),
+  "mktIdeas.get": r("marketing", mktIdeas.get, "One idea"),
+  "mktIdeas.create": c("marketing", mktIdeas.create, "Save an idea"),
+  "mktIdeas.save": c("marketing", mktIdeas.save, "Change an idea (pass it whole, with the rev you read)"),
+  "mktIdeas.mark": c("marketing", mktIdeas.mark, "Pin an idea, or archive it"),
+  "mktIdeas.remove": del("marketing", mktIdeas.remove, "Delete an idea and its pictures"),
+  "mktFlow.list": r("marketing", mktFlow.list, "Flows (reusable step lists) and what was started from them"),
+  "mktFlow.get": r("marketing", mktFlow.get, "One flow with its steps"),
+  "mktFlow.run": r("marketing", mktFlow.run, "One started flow with its tasks and post"),
+  "mktFlow.create": c("marketing", mktFlow.create, "Make a flow"),
+  "mktFlow.save": c("marketing", mktFlow.save, "Change a flow's name and steps (pass the rev you read)"),
+  "mktFlow.start": c("marketing", mktFlow.start, "Start a flow: a task for each step and a post in the Planner"),
+  "mktFlow.makePost": c("marketing", mktFlow.makePost, "Make a started flow's post again after it was deleted"),
+  "mktFlow.remove": del("marketing", mktFlow.remove, "Delete a flow (what was started from it stays)"),
+  "mktFlow.removeRun": del("marketing", mktFlow.removeRun, "Take a started flow off the page (its tasks and post stay)"),
+  "mktKits.list": r("marketing", mktKits.list, "Creative kits"),
+  "mktKits.get": r("marketing", mktKits.get, "One creative kit"),
+  "mktKits.choices": r("marketing", mktKits.choices, "The brand kits and ideas a creative kit can use"),
+  "mktKits.create": c("marketing", mktKits.create, "Make a creative kit"),
+  "mktKits.save": c("marketing", mktKits.save, "Change a creative kit's answers, colours, lines and links (pass the rev you read)"),
+  "mktKits.set": c("marketing", mktKits.set, "Pick the kit in use, who it's for, the brand under it or its ideas"),
+  "mktKits.remove": del("marketing", mktKits.remove, "Delete a creative kit"),
+  "mktJournal.list": r("marketing", mktJournal.list, "The Journal's articles"),
+  "mktJournal.search": r("marketing", mktJournal.search, "Search articles"),
+  "mktJournal.get": { ...r("marketing", mktJournal.get, `One article with its text. ${PAGE}`), page: ["body"] },
+  "mktJournal.create": c("marketing", mktJournal.create, "Write an article (body is Markdown), or start one from an idea", { page: ["body"] }),
+  "mktJournal.save": c("marketing", mktJournal.save, `Save an article's title, summary and whole text, with the rev you read. ${PAGE}`, { page: ["body"] }),
+  "mktJournal.update": c("marketing", mktJournal.update, "Set an article's status, tags, cover, home, or where it was published (nothing is published from here)"),
+  "mktJournal.remove": del("marketing", mktJournal.remove, "Delete an article and its pictures"),
+  "mktFiles.attach": c("marketing", mktFiles.attach, `Add a file to an idea, a kit, an article, a packet or an email blast ${TAKES_FILE}. inline: true for a picture in its text, placed with ![words](file:ID)`, { outside: openPacket }),
+  "mktFiles.detach": del("marketing", mktFiles.detach, "Take a file off marketing work (the file is deleted)"),
+
+  // ---- marketing: packets ----
+  "mktPackets.list": r("marketing", mktPackets.list, "Packets: finished brand work for a client or project"),
+  "mktPackets.get": { ...r("marketing", mktPackets.get, "One packet with its items, and its link when that's on"), adds: (x) => { const s = x.share as { token?: string } | null; return s?.token ? packetLink(s.token) : {}; } },
+  "mktPackets.choices": r("marketing", mktPackets.choices, "What can be added to a packet, one kind at a time"),
+  "mktPackets.create": c("marketing", mktPackets.create, "Make a packet"),
+  "mktPackets.save": c("marketing", mktPackets.save, "Change a packet's name and description (one whose link is on is an ask)", { outside: openPacket }),
+  "mktPackets.setHome": c("marketing", mktPackets.setHome, "Choose the client or project a packet is for (moving it to someone else turns its link off)", { outside: openPacket }),
+  "mktPackets.addItem": c("marketing", mktPackets.addItem, "Add something already in the portal to a packet (one whose link is on is an ask)", { outside: openPacket }),
+  "mktPackets.putItem": c("marketing", mktPackets.putItem, "Add or change a link or words in a packet (one whose link is on is an ask)", { outside: openPacket }),
+  "mktPackets.editItem": c("marketing", mktPackets.editItem, "Move an item, keep it to the team, or take it out (one whose link is on is an ask)", { outside: openPacket }),
+  "mktPackets.share": c("marketing", mktPackets.share, "Turn a packet's view-only link off, or on (on is an ask; it returns the address)", {
+    askWhen: (a) => (a.on === true ? "Whoever has the link sees everything in the packet that isn't kept to the team." : null), gives: packetLink,
+  }),
+  "mktPackets.remove": del("marketing", mktPackets.remove, "Delete a packet (its link stops working)"),
+
+  // ---- marketing: the Planner ----
+  "posts.list": r("marketing", posts.list, "The Planner's posts"),
+  "posts.range": r("marketing", posts.range, "The posts set for a stretch of days"),
+  "posts.get": r("marketing", posts.get, "One post with everything on it"),
+  "posts.sources": r("marketing", posts.sources, "The projects a post's photos and videos can come from"),
+  "posts.reviewVideos": r("marketing", posts.reviewVideos, "Finished cuts in Review a post can use"),
+  "posts.fileUrl": r("marketing", posts.fileUrl, "A link that shows a post's Dropbox file for four hours"),
+  "publish.saveLink": r("marketing", publish.saveLink, "A link to download a post's file"),
+  "social.accounts": r("marketing", social.accounts, "Which Instagram and YouTube accounts are signed in"),
+  "posts.create": c("marketing", posts.create, "Make a post (an idea or a draft)"),
+  "posts.saveWords": c("marketing", posts.saveWords, "Write a post's captions, notes and YouTube details (pass the rev you read; one on the schedule is an ask)", { outside: onSchedule }),
+  "posts.update": c("marketing", posts.update, "Change a post's name, client, where it goes or when (one on the schedule is an ask)", { outside: onSchedule }),
+  "posts.addMedia": c("marketing", posts.addMedia, "Add cuts from Review or files from a project's Dropbox folder to a post", { outside: onSchedule }),
+  "posts.attach": c("marketing", posts.attach, `Add a photo to a post ${TAKES_FILE}`, { outside: onSchedule }),
+  "posts.setCover": c("marketing", posts.setCover, "Pick a post's cover frame, or take it off", { outside: onSchedule }),
+  "posts.arrangeMedia": c("marketing", posts.arrangeMedia, "Reorder a post's photos and videos, or take some off", { outside: onSchedule }),
+  "posts.useNewest": c("marketing", posts.useNewest, "Use the newest cut of a post's video", { outside: onSchedule }),
+  "posts.duplicate": c("marketing", posts.duplicate, "Copy a post"),
+  "posts.setStatus": c("marketing", posts.setStatus, "Move a post along (approving or scheduling it is an ask; pass seen, the stamp from posts.get)", {
+    outside: onSchedule, askWhen: (a) => (a.status === "scheduled" ? "It goes up by itself at its time." : a.status === "approved" ? "That's the owner's approval of the post." : null),
+  }),
+  "posts.schedule": ask("marketing", posts.schedule, "Put an approved post on the schedule", "It goes up by itself on that day and time, on every place it's set to go."),
+  "posts.markPosted": c("marketing", posts.markPosted, "Say a post went up (someone posted it themselves)"),
+  "posts.unmarkPosted": c("marketing", posts.unmarkPosted, "Take a posted mark off"),
+  "posts.setApproval": ask("marketing", posts.setApproval, "Choose whether the team's posts need the owner's approval", "With approval off, a teammate can schedule a post on their own."),
+  "posts.remove": del("marketing", posts.remove, "Delete a post (what's already online stays up)"),
+  "publish.tryAgain": ask("marketing", publish.tryAgain, "Send a post to Instagram or YouTube again now", "It goes up at once."),
+  "publish.notThere": ask("marketing", publish.notThere, "Say a post isn't on that platform after all", "It may be posted there by itself at its time."),
+  "publish.remindLater": ask("marketing", publish.remindLater, "Remind the owner in an hour to post something themselves", "The owner gets a bell and phone alert."),
+  "social.saveKeys": own("marketing", social.saveKeys, "Save Instagram's or YouTube's app keys", "/settings/social"),
+  "social.authUrl": own("marketing", social.authUrl, "Sign in to Instagram or YouTube", "/settings/social"),
+  "social.disconnect": own("marketing", social.disconnect, "Sign an Instagram or YouTube account out", "/settings/social"),
+
+  // ---- marketing: email blasts ----
+  "mktPeople.list": r("marketing", mktPeople.list, "The email list"),
+  "mktPeople.reach": r("marketing", mktPeople.reach, "How many people an email for these tags would reach"),
+  "mktPeople.fromClients": r("marketing", mktPeople.fromClients, "People on client records (being a client isn't a yes to emails)"),
+  "mktPeople.add": ask("marketing", mktPeople.add, "Add people to the email list", "Only people who asked for these emails: how is how they asked, in the owner's words, and is kept with each. Never guess it."),
+  "mktPeople.set": c("marketing", mktPeople.set, "Change a person's name or tags on the email list"),
+  "mktPeople.stop": ask("marketing", mktPeople.stop, "Unsubscribe someone who asked to be taken off", "Only they can sign up again."),
+  "mktPeople.remove": del("marketing", mktPeople.remove, "Take someone off the email list"),
+  "mktThreads.list": r("marketing", mktThreads.list, "Email blasts, drafts first"),
+  "mktThreads.get": { ...r("marketing", mktThreads.get, `One email blast: its words, who it's for and how it went. ${PAGE}`), page: ["body"] },
+  "mktThreads.create": c("marketing", mktThreads.create, "Write an email blast (body is Markdown), or start one from an article or a copy", { page: ["body"] }),
+  "mktThreads.save": c("marketing", mktThreads.save, `Save an email blast whole: subject, preview line, text, button and tags, with the rev you read. ${PAGE}`, { page: ["body"] }),
+  "mktThreads.test": c("marketing", mktThreads.test, "Send a test of an email blast to the owner's own address"),
+  "mktThreads.send": ask("marketing", mktThreads.send, "Send an email blast to its list", "It goes to everyone it's for. count is how many people mktPeople.reach says; tell the owner that number first.", {
+    shows: async (ctx, a) => { const x = await get(ctx, "mktBlasts", a.blastId); return x ? [{ label: "Subject", value: String(x.subject) }, { label: "Goes to", value: `${Number(a.count).toLocaleString("en-US")} people${Array.isArray(x.tags) && x.tags.length ? ` tagged ${x.tags.join(", ")}` : ""}` }] : []; },
+  }),
+  "mktThreads.stop": c("marketing", mktThreads.stop, "Stop an email blast that's going out"),
+  "mktThreads.carryOn": ask("marketing", mktThreads.carryOn, "Carry on sending a stopped email blast", "It goes to everyone who hasn't had it yet."),
+  "mktThreads.remove": del("marketing", mktThreads.remove, "Delete an email blast"),
+
+  // ---- budget ----
+  "budget.setup": r("budget", budget.setup, "Budget's accounts, categories and settings"),
+  "budget.projectChoices": r("budget", budget.projectChoices, "The projects a line can be tagged with"),
+  "budget.overview": r("budget", budget.overview, "Money in, money out and what's left, for a stretch of days"),
+  "budget.transactions": r("budget", budget.transactions, "The lines, filtered by day, account, category, words, or the ones to sort"),
+  "budget.entry": r("budget", budget.entry, "One line, with its receipts and the payments it may match"),
+  "budget.budgets": r("budget", budget.budgets, "Each category's budget for a month and what's used"),
+  "budget.save": c("budget", budget.save, "Add a line, or change one (a bank's line keeps its day, amount and account)"),
+  "budget.sort": c("budget", budget.sort, "Sort up to 100 lines into categories"),
+  "budget.pair": c("budget", budget.pair, "Match a bank line to payments already counted, so the money counts once"),
+  "budget.unpair": c("budget", budget.unpair, "Undo a match"),
+  "budget.notSame": c("budget", budget.notSame, "Say a line isn't the same money as what the portal suggests"),
+  "budget.merge": c("budget", budget.merge, "Keep one of two lines that are the same money"),
+  "budget.attach": c("budget", budget.attach, `Add a receipt to a line ${TAKES_FILE}`),
+  "budget.saveAccount": c("budget", budget.saveAccount, "Add or rename a Budget account, or close it", { refuse: (a) => (a.last4 !== undefined ? "The last digits of an account are bank details: the owner adds those on the site." : null) }),
+  "budget.saveCategory": c("budget", budget.saveCategory, "Add, rename, move or hide a category"),
+  "budget.saveSettings": c("budget", budget.saveSettings, "Set how much of profit is set aside for taxes, and how the car is counted"),
+  "budget.saveBudget": c("budget", budget.saveBudget, "Set a category's budget from a month on"),
+  "budget.remove": del("budget", budget.remove, "Delete a line and its receipts"),
+  "budget.detach": del("budget", budget.detach, "Delete a receipt"),
+  "budget.removeAccount": del("budget", budget.removeAccount, "Delete an empty Budget account"),
+  "budgetImport.imports": r("budget", budgetImport.imports, "Bank files brought in"),
+  "budgetImport.preview": r("budget", budgetImport.preview, "What bringing in a bank file's lines would do"),
+  "budgetImport.rules": r("budget", budgetImport.rules, "Rules that sort lines by themselves"),
+  "budgetImport.bringIn": c("budget", budgetImport.bringIn, "Bring in a bank file's lines (when it answers more, call it again with the same lines and its importId)"),
+  "budgetImport.saveRule": c("budget", budgetImport.saveRule, "Add or change a sorting rule (it sorts the lines already here too)"),
+  "budgetImport.undo": del("budget", budgetImport.undo, "Undo a bank file: its lines go (call it again while it answers more)"),
+  "budgetImport.removeRule": del("budget", budgetImport.removeRule, "Delete a sorting rule"),
+  "budgetTax.taxes": r("budget", budgetTax.taxes, "A year's profit by tax line, mileage and what to set aside"),
+  "budgetTax.recurring": r("budget", budgetTax.recurring, "Bills and subscriptions found in the spending"),
+  "budgetTax.saveTrip": c("budget", budgetTax.saveTrip, "Log a drive, or change one"),
+  "budgetTax.setBill": c("budget", budgetTax.setBill, "Say a payee is or isn't a recurring bill"),
+  "budgetTax.removeTrip": del("budget", budgetTax.removeTrip, "Delete a drive"),
+  "budgetTax.forAccountant": own("budget", budgetTax.forAccountant, "Download the accountant's file (an export)", "/budget/taxes"),
+  "budgetBank.banks": r("budget", budgetBank.banks, "Connected banks and when each was last read"),
+  "budgetBank.connect": own("budget", budgetBank.connect, "Connect a bank", "/budget"),
+  "budgetBank.choose": own("budget", budgetBank.choose, "Say which account a connected bank's lines belong to", "/budget"),
+  "budgetBank.check": own("budget", budgetBank.check, "Read a connected bank again now", "/budget"),
+  "budgetBank.disconnect": own("budget", budgetBank.disconnect, "Disconnect a bank", "/budget"),
+
+  // ---- the Gallery, LUTs and recipes, the Sun Planner ----
+  "pictures.library": r("looks", pictures.library, "The Gallery's pictures, newest first"),
+  "pictures.folders": r("looks", pictures.folders, "The Gallery's folders"),
+  "pictures.groups": r("looks", pictures.groups, "The clients and projects with pictures"),
+  "pictures.save": c("looks", pictures.save, "Add a picture to the Gallery (one site_upload made). key: any new id of 8 to 60 letters and digits; at: now, in milliseconds; w and h in pixels"),
+  "pictures.addFolder": c("looks", pictures.addFolder, "Make a Gallery folder"),
+  "pictures.renameFolder": c("looks", pictures.renameFolder, "Rename a Gallery folder"),
+  "pictures.rename": c("looks", pictures.rename, "Rename a picture"),
+  "pictures.move": c("looks", pictures.move, "Move pictures into a folder, or out of one"),
+  "pictures.removeFolder": del("looks", pictures.removeFolder, "Delete a Gallery folder (its pictures stay)"),
+  "pictures.remove": del("looks", pictures.remove, "Delete pictures for good"),
+  "pictureLinks.targets": r("looks", pictureLinks.targets, "What a picture or folder can be put on"),
+  "pictureLinks.of": r("looks", pictureLinks.of, "Where a picture or folder shows"),
+  "pictureLinks.on": r("looks", pictureLinks.on, "The pictures on a shoot, a project, a task and so on"),
+  "pictureLinks.link": c("looks", pictureLinks.link, "Put pictures or a folder on something (the team sees them there)"),
+  "pictureLinks.unlink": c("looks", pictureLinks.unlink, "Take pictures or a folder off something (they stay in the Gallery)"),
+  "looks.list": r("looks", looks.list, "The LUTs and recipes"),
+  "looks.saveRecipe": c("looks", looks.saveRecipe, "Make a recipe, or change one (recipe is its settings as JSON, as looks.list shows them)"),
+  "looks.starRecipe": c("looks", looks.starRecipe, "Star a recipe, or take the star off"),
+  "looks.saveLut": c("looks", looks.saveLut, "Add a .cube LUT (one site_upload made). id: any new id of 8 to 40 letters and digits; points: its LUT_3D_SIZE"),
+  "looks.changeLut": c("looks", looks.changeLut, "Rename a LUT, or set the log it's made for"),
+  "looks.removeRecipe": del("looks", looks.removeRecipe, "Delete a recipe"),
+  "looks.removeLut": del("looks", looks.removeLut, "Delete a LUT (recipes that use it stay, without it)"),
+  "sunPlanner.find": r("looks", sunPlanner.find, "A US street address as a point on the map"),
+  "sunPlanner.shoot": r("looks", sunPlanner.shoot, "A shoot's day, hours and places, for the Sun Planner"),
+  "sunPlanner.shoots": r("looks", sunPlanner.shoots, "The shoots a sun view can be saved to"),
+  "sunPlanner.views": r("looks", sunPlanner.views, "Saved sun views, or one shoot's"),
+  "sunPlanner.saveView": c("looks", sunPlanner.saveView, "Save a sun view: a spot, a day and a time (minute is minutes after midnight there; middle is the same point as lat and lng, up 0 on the ground; copy camera and layers from a view already saved, or use camera x 0, y 0, dist 300, az 200, tilt 45). One for a shoot is an ask", { outside: crewSees }),
+  "sunPlanner.renameView": c("looks", sunPlanner.renameView, "Rename a sun view, or put it on a shoot (that's an ask)", { outside: crewSees }),
+  "sunPlanner.deleteView": del("looks", sunPlanner.deleteView, "Delete a sun view"),
 };

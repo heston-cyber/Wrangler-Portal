@@ -3,7 +3,8 @@
 // taxes, mileage and recurring bills are budgetTax.ts. The sums themselves are lib/money.ts.
 //
 // Who (BG-D2): the owner, and somebody they gave the Budget switch. Never an Editor, a client or a vendor. Every function
-// starts with requireAll(ctx, "budget"). The Claude connector has none of these (lib/siteActions.ts).
+// starts with requireAll(ctx, "budget"). The Claude connector sorts and reads as the owner (C-197,
+// lib/siteMore.ts); connecting a bank and the accountant's file stay on the site.
 import { v, ConvexError } from "convex/values";
 import { mutation, query } from "./lib/functions";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -435,7 +436,8 @@ export const saveAccount = mutation({
     if (last4 && last4.length !== 4) throw new ConvexError("Type only the last four digits.");
     const all = await ctx.db.query("moneyAccounts").collect(), cur = a.id ? await mustAccount(ctx, a.id) : null;
     if (all.some((x) => x._id !== cur?._id && !x.closed && x.name.toLowerCase() === name.toLowerCase() && (x.last4 ?? "") === last4)) throw new ConvexError("You already have an account with that name.");
-    const p = { name, kind: a.kind, last4: last4 || undefined, closed: a.closed || undefined };
+    // Left out on a change, the digits stay as they are (the connector never handles them).
+    const p = { name, kind: a.kind, last4: a.last4 === undefined ? cur?.last4 : last4 || undefined, closed: a.closed || undefined };
     if (cur) { await ctx.db.patch("moneyAccounts", cur._id, p); return cur._id; }
     if (all.length >= 50) throw new ConvexError("That's the most accounts a business can have.");
     return await ctx.db.insert("moneyAccounts", { ...p, createdAt: Date.now() });

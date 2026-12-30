@@ -62,7 +62,7 @@ describe("Phase 8b · the site through the connector", () => {
       expect(typeof e.fn?._handler, name).toBe("function");
       expect(argsOf(name).type, name).toBe("object");
       const f = e.fn as unknown as Record<string, boolean>;
-      expect(e.mode === "read" ? f.isQuery : f.isMutation || f.isAction, `${name} is a ${e.mode} but the site function isn't the right kind`).toBe(true);
+      expect(e.mode === "read" ? f.isQuery || f.isAction : e.mode === "owner" ? f.isQuery || f.isMutation || f.isAction : f.isMutation || f.isAction, `${name} is a ${e.mode} but the site function isn't the right kind`).toBe(true);
     }
     const x = await setup();
     const list = await x.w.t.fetch("/portal-mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${x.keyA}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });

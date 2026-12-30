@@ -85,6 +85,14 @@ async function noMoney(ctx: QueryCtx | MutationCtx, a: unknown) {
   if (hit) throw ownerOnly(MONEY_REFUSED(hit));
 }
 
+/** What Claude is told: never a secret, a page's text as Markdown, and a link as its address rather than its bare token. */
+function told(e: Entry, answer: unknown): unknown {
+  if (e.gives) return scrub(e.gives(answer) ?? null, e.hide);
+  const more = e.adds && answer && typeof answer === "object" && !Array.isArray(answer) ? e.adds(answer as Record<string, unknown>) : null;
+  const out = pagesOut(scrub(answer ?? null, e.hide), e.page);
+  return more ? { ...(out as object), ...more } : out;
+}
+
 const changes = (action: string) => (e: Entry) => (e.mode === "read" ? `${action} only reads: use site_read.` : null);
 
 /** The owner's view of anything (clipped; W-9s, tax IDs, bank details and secrets never leave). */
@@ -92,10 +100,7 @@ export const read = rawInternalQuery({
   args: runArgs,
   handler: async (ctx, x) => {
     const { act, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (e) => (e.mode !== "read" || !e.fn.isQuery ? `${x.action} changes things: use site_change or site_do.` : null));
-    const answer = await act.fn._handler(as, a);
-    const more = act.adds && answer && typeof answer === "object" && !Array.isArray(answer) ? act.adds(answer as Record<string, unknown>) : null;
-    const out = pagesOut(scrub(answer, act.hide), act.page);
-    return more ? { ...(out as object), ...more } : out;
+    return told(act, await act.fn._handler(as, a));
   },
 });
 
@@ -114,7 +119,7 @@ export const change = rawInternalMutation({
     // Dec 9: what this action is allowed to make directly (a plain review link) doesn't count; anything else still does.
     const sent = seen.filter((o) => !(act.quiet ?? []).includes(o.what));
     if (sent.length) throw new ConvexError({ blocked: true, outbound: summarize(sent) });
-    return scrub(result ?? null, act.hide);
+    return told(act, result);
   },
 });
 
@@ -145,7 +150,7 @@ export const act = rawInternalMutation({
     if (x.dry) throw new ConvexError({ tried: true, outbound: out, more, ...(why ? { why } : {}), ...(e.note ? { note: e.note } : {}) });
     if (out.length) await bump(ctx, "connectorSend", x.asBusiness!);
     await wrote(as as MutationCtx, x.asBusiness!, e, x.said, out);
-    return { result: scrub(result ?? null, e.hide), outbound: out };
+    return { result: told(e, result), outbound: out };
   },
 });
 
@@ -153,11 +158,11 @@ export const act = rawInternalMutation({
 
 /** Before one starts: the action, its arguments, the money lock, what it will send, and the line in Activity. */
 export const begin = rawInternalMutation({
-  args: { ...runArgs, said: v.optional(v.string()), dry: v.optional(v.boolean()) },
+  args: { ...runArgs, said: v.optional(v.string()), dry: v.optional(v.boolean()), reading: v.optional(v.boolean()) },
   handler: async (ctx, x) => {
-    const { act: e, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (y) => changes(x.action)(y) ?? (!y.fn.isAction ? `${x.action} can't be run this way.` : null));
+    const { act: e, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (y) => (x.reading ? (y.mode === "read" ? null : `${x.action} changes things: use site_change or site_do.`) : changes(x.action)(y)) ?? (!y.fn.isAction ? `${x.action} can't be run this way.` : null));
     const why = await outsideOf(as, x.asBusiness!, e, a);
-    const direct = e.mode === "change" && !why;
+    const direct = (e.mode === "change" || e.mode === "read") && !why;
     if (!direct && !x.dry && clip(x.said ?? "", 500).length < 3) throw new ConvexError(`${why ?? `${x.action} reaches someone or deletes something.`} Do it only when the owner asked for it in this chat, with site_do and their words.`);
     if (!direct) await noMoney(as, a);
     const more = e.shows ? await e.shows(as as QueryCtx, a) : [];
@@ -207,5 +212,5 @@ export async function runAction(ctx: ActionCtx, action: string, args: Record<str
     vectorSearch: (async () => { throw NO_STEP("a search"); }) as unknown as ActionCtx["vectorSearch"],
     scheduler: { runAfter: async () => { throw NO_STEP("a later job"); }, runAt: async () => { throw NO_STEP("a later job"); }, cancel: async () => { throw NO_STEP("a later job"); } } as unknown as Scheduler,
   };
-  return scrub((await e.fn._handler(inner, args)) ?? null, e.hide);
+  return told(e, await e.fn._handler(inner, args));
 }

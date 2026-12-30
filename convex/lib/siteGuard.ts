@@ -70,12 +70,12 @@ const REACHING_TABLES: Record<string, string> = {
   inboxItems: "Inbox post", shareMembers: "Review access", shares: "Review link", invites: "Portal invite", teamInvites: "Team invite",
   businessInvites: "Business invite", macDownloadPeople: "Mac download invite", emailLog: "Email", canvasPeople: "Canvas shared with a person", offerRecipients: "Quote or proposal sent",
   briefingRecipients: "Briefing sent", guestPasses: "Call sheet guest login", messages: "Message", deliveryLinks: "Delivery link",
-  channelMessages: "Message in a channel", channelMembers: "Added to a channel", mktBlastSends: "Email blast", postSends: "Post to social media", pictureLinks: "Pictures link", projectTeam: "Added to a project", notes: "Review note",
+  channelMessages: "Message in a channel", channelMembers: "Added to a channel", mktBlastSends: "Email blast", postSends: "Post to social media", projectTeam: "Added to a project", notes: "Review note",
 };
 
 /** Records whose own words go out when they're sent or shared: read for money links before anything leaves. */
 const WORDS_TABLES = new Set(["inboxNotes", "messages", "briefings", "creativeDocs", "wsBuilds", "callSheets", "fileRequests", "briefs", "canvases", "shoots", "vendorBookings", "tasks", "channelMessages", "posts", "postBodies",
-  "mktBlasts", "mktIdeas", "mktArticles", "mktArticleBodies", "mktPackets", "workNotes", "workNoteBodies", "meetings", "meetingBodies", "calendarEvents", "deliveries", "deliveryItems", "brandKits", "versions", "videos", "placeLinks", "links", "listTemplates", "taskTemplates", "todoLists"]);
+  "mktBlasts", "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "workNotes", "workNoteBodies", "meetings", "meetingBodies", "calendarEvents", "deliveries", "deliveryItems", "brandKits", "versions", "videos", "placeLinks", "links", "listTemplates", "taskTemplates", "todoLists"]);
 /** Where a record keeps its words when they aren't on it. */
 const BODIES: Array<[string, string, string]> = [["posts", "postBodies", "by_post"], ["mktArticles", "mktArticleBodies", "by_article"], ["workNotes", "workNoteBodies", "by_note"], ["meetings", "meetingBodies", "by_meeting"]];
 
@@ -90,7 +90,7 @@ export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown): Promise<
   const seen = new Set<string>(), queue: Array<[string, number]> = [];
   const collect = (y: unknown, level: number, depth = 0): void => {
     if (depth > 8 || y === null || y === undefined) return;
-    if (typeof y === "string") { if (/^[a-z0-9]{20,40}$/.test(y) && !seen.has(y)) { seen.add(y); queue.push([y, level]); } return; }
+    if (typeof y === "string") { if (/^[A-Za-z0-9]{20,40}$/.test(y) && !seen.has(y)) { seen.add(y); queue.push([y, level]); } return; }
     if (Array.isArray(y)) y.forEach((z) => collect(z, level, depth + 1));
     else if (typeof y === "object") Object.values(y).forEach((z) => collect(z, level, depth + 1));
   };
@@ -117,7 +117,8 @@ export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown): Promise<
         const inBody = moneyLinkInAny(rows);
         if (inBody) return inBody;
       }
-      if (level < 1) collect([d.buildId, d.noteId, d.docId], level + 1); // its page's text
+      // Its page's text, and what a packet or a board points at (each with a page of its own).
+      if (level < 2) collect([d.buildId, d.noteId, d.docId, ...(Array.isArray(d.items) ? (d.items as Array<Record<string, unknown> | null>).flatMap((i) => [i?.ref, i?.docId]) : [])], level + 1);
       break;
     }
   }
@@ -188,6 +189,7 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
   const note = (what: string, payload: unknown) => seen.push({ what, to: [...peopleIn(payload)] });
   // C-197: what goes out is read for money links first; one that holds any is refused, and the whole run is undone.
   const check = async (payload: unknown) => { const hit = await moneyIn(ctx, payload); if (hit) throw ownerOnly(MONEY_REFUSED(hit)); };
+  const read = new Set<string>();
   const idsIn = (x: unknown, out: string[] = [], depth = 0): string[] => {
     if (depth > 4 || out.length > 20) return out;
     if (typeof x === "string") out.push(x);
@@ -242,7 +244,12 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
         // A message row names its sender, not who it reaches (messages.send's own page lists them, 8d review M1).
         if (table === "offerRecipients" && Number(doc.sentAt) > Date.now() - 60_000) throw ownerOnly("This would send a quote or a proposal. Only the owner sends those.");
         if (table === "emailLog" && MONEY_MAIL.test(String(doc.kind ?? ""))) throw ownerOnly("This would send an email about a contract or a payment. Only the owner sends those.");
-        if (REACHING_TABLES[table] && table !== "guestPasses") await check(doc);
+        if (REACHING_TABLES[table] && table !== "guestPasses") {
+          // An email blast is one letter to many people: the letter is read once, not once for each of them.
+          const letter = table === "mktBlastSends" ? String(doc.blastId) : null;
+          if (!letter || !read.has(letter)) await check(letter ? { blastId: letter } : doc);
+          if (letter) read.add(letter);
+        }
         if (REACHING_TABLES[table] && !(table === "guestPasses" && !doc.sentAt)) note(REACHING_TABLES[table], table === "messages" ? {} : doc);
         if (table === "calendarEvents") await calendarInvite(doc);
         return t.insert(table as never, doc as never);

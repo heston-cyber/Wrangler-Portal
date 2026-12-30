@@ -66,7 +66,8 @@ describe("Budget (D241)", () => {
     await expect(w.boss.mutation(api.budget.save, { id, day: "2026-03-02", cents: -1, payee: "x" })).rejects.toThrow(/isn't here/);
     await w.boss.mutation(api.budget.remove, { id });
     expect(await listAll(w.heston)).toHaveLength(1);
-    expect(Object.keys(ACTIONS).filter((k) => /^budget/.test(k))).toEqual([]);
+    // C-197: the connector keeps the books for the owner; the bank itself and the accountant's file are the owner's alone.
+    expect(Object.entries(ACTIONS).filter(([k, e]) => /^budget/.test(k) && e.mode === "owner").map(([k]) => k).sort()).toEqual(["budgetBank.check", "budgetBank.choose", "budgetBank.connect", "budgetBank.disconnect", "budgetTax.forAccountant"]);
     const sw = (on: Perm[]) => Object.fromEntries(PERMS.map((x) => [x, on.includes(x)])) as Record<Perm, boolean>;
     expect(canOpen("/budget/taxes", sw(["budget"]), true, "bookkeeper")).toBe(true);
     expect(canOpen("/budget", sw(["payments", "reports"]), true, "bookkeeper")).toBe(false);

@@ -65,7 +65,7 @@ const GUIDE = {
     ...Object.values(AREAS),
   ],
   how_the_site_tools_work: "site_actions (optionally by area) lists every action with its arguments. read: site_read. change: site_change, done at once. ask or delete: site_do with the owner's words in owner_ok, done at once when they asked for it in this chat (dry_run: true shows who it would reach first). owner: only the owner, on the page it names.",
-  photos_and_files: "site_upload stores a photo or PDF (up to 10 MB) and gives a storageId; pass it to the action that takes it (gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, or a photo in channels.post's files). Nothing is shown anywhere until one of those uses it.",
+  photos_and_files: "site_upload stores a photo or PDF (up to 10 MB) and gives a storageId; pass it to the action that takes it (gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, budget.attach, mktFiles.attach, pictures.save, looks.saveLut, or a photo in channels.post's files). Nothing is shown anywhere until one of those uses it.",
   one_connector: "This is the only Wrangler Portal connector (since Nov 19). The older Wrangler Review and Wrangler Sign connectors are gone; if they're still listed in Claude, the owner removes them there.",
   owner_words_needed: ["send_client_note", "set_version_description", "site_do"],
   only_the_owner: "Sending or reminding about contracts, invoices, quotes and proposals; paying, charging, refunding, voiding, marking paid; approving vendor invoices; subscriptions, plans and prices; bank details; signing; sign-in, passwords and connector keys; data exports; deleting the business. The first send of a proposal or briefing makes its PDF in the owner's browser, so that's theirs too.",
@@ -80,7 +80,7 @@ const OWN_TOOLS: Tool[] = [
   { name: "site_read", title: "Read from the site", description: "Runs a read action from site_actions, exactly as the owner's own page would read it.", inputSchema: { type: "object", properties: { action: { type: "string", description: "e.g. shotLists.get" }, args: { type: "object", description: "Its arguments (site_actions shows them)." } }, required: ["action"], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: "site_change", title: "Change something on the site", description: "Runs a change action from site_actions directly, as the owner's own click would. It shows in Activity as Claude's. If it would reach anyone it's undone, and you're told what it would have sent. Asks and deletes go through site_do.", inputSchema: { type: "object", properties: { action: { type: "string" }, args: { type: "object" } }, required: ["action"], additionalProperties: false }, annotations: write() },
   { name: "site_do", title: "Do something the owner asked for", description: "Runs an ask or delete action (or a change that reaches someone) from site_actions, now. ONLY when the owner asked for it in this chat: pass their words as owner_ok. dry_run: true tries it and undoes it, and answers what would go out and exactly who it would reach (owner_ok isn't needed for that). Contracts, invoices, quotes, proposals and payments are never sent this way.", inputSchema: { type: "object", properties: { action: { type: "string" }, args: { type: "object" }, owner_ok: hestonOk, dry_run: { type: "boolean", description: "Try it and undo it: nothing happens and nobody is told." } }, required: ["action"], additionalProperties: false }, annotations: write(true) },
-  { name: "site_upload", title: "Upload a photo or PDF", description: "Stores a photo (PNG, JPG, WebP, GIF) or a PDF, up to 10 MB, and returns its storageId for an action that takes one: gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, or a photo in channels.post's files. Nothing shows anywhere until one of those uses it.", inputSchema: { type: "object", properties: { name: { type: "string" }, content_type: { enum: ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"] }, base64: { type: "string", description: "The file, base64-encoded." } }, required: ["name", "content_type", "base64"], additionalProperties: false }, annotations: write() },
+  { name: "site_upload", title: "Upload a photo, PDF or LUT", description: "Stores a photo (PNG, JPG, WebP, GIF), a PDF or a .cube LUT (text/plain), up to 10 MB, and returns its storageId for an action that takes one: gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, budget.attach, mktFiles.attach, pictures.save, looks.saveLut, or a photo in channels.post's files. Nothing shows anywhere until one of those uses it.", inputSchema: { type: "object", properties: { name: { type: "string" }, content_type: { enum: ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain"] }, base64: { type: "string", description: "The file, base64-encoded." } }, required: ["name", "content_type", "base64"], additionalProperties: false }, annotations: write() },
 ];
 
 export const TOOLS: Tool[] = [...REVIEW_TOOLS, ...SIGN_TOOLS, ...OWN_TOOLS];
@@ -114,22 +114,23 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
     if (name === "site_upload") {
       // 8d: a fresh file, owned by nothing until a site function takes it (its own check binds it to this business).
       const type = str(args.content_type) ?? "";
-      if (!["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"].includes(type)) return fail("A photo (PNG, JPG, WebP, GIF) or a PDF only.");
+      if (!["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain"].includes(type)) return fail("A photo (PNG, JPG, WebP, GIF), a PDF or a .cube LUT only.");
       const b64 = (str(args.base64) ?? "").replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
       if (!b64 || b64.length > Math.ceil((10 * 1024 * 1024 * 4) / 3) + 4) return fail("Pass the file as base64, up to 10 MB.");
       let bytes: Uint8Array<ArrayBuffer>;
       try { bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)); } catch { return fail("That isn't base64."); }
       // 8d review L4: the whole signature of each kind.
       const head = (n: number) => String.fromCharCode(...bytes.slice(0, n));
-      const looks = type === "application/pdf" ? head(5) === "%PDF-"
+      const looks = type === "text/plain" ? /\.cube$/i.test(str(args.name) ?? "") && /^\s*LUT_[13]D_SIZE\s+\d+/m.test(new TextDecoder().decode(bytes.slice(0, 20_000)))
+        : type === "application/pdf" ? head(5) === "%PDF-"
         : type === "image/png" ? [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)
         : type === "image/jpeg" ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
         : type === "image/gif" ? head(6) === "GIF87a" || head(6) === "GIF89a"
         : head(4) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
-      if (!looks) return fail(`That file isn't a ${type.split("/")[1].toUpperCase()}.`);
+      if (!looks) return fail(type === "text/plain" ? "That isn't a .cube LUT." : `That file isn't a ${type.split("/")[1].toUpperCase()}.`);
       const storageId = await ctx.storage.store(new Blob([bytes], { type }));
       await logChange(ctx, name, { title: str(args.name) ?? "a file" });
-      return ok({ storageId, name: str(args.name) ?? null, bytes: bytes.length, next: "Pass storageId to the action that takes it (gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, or a photo in channels.post's files)." });
+      return ok({ storageId, name: str(args.name) ?? null, bytes: bytes.length, next: "Pass storageId to the action that takes it (gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, budget.attach, mktFiles.attach, pictures.save, looks.saveLut, or a photo in channels.post's files)." });
     }
     if (name === "site_read" || name === "site_change" || name === "site_do") {
       const r = await siteCall(ctx, name, args);
@@ -186,6 +187,10 @@ async function siteCall(ctx: ActionCtx, name: string, args: Json): Promise<ToolR
   const a = args.args ?? {};
   if (typeof a !== "object" || Array.isArray(a)) return fail("args should be an object.");
   const run = { action, args: a };
+  if (name === "site_read" && e.mode === "read" && e.fn.isAction) { // it asks Dropbox or a map: in steps, as below
+    await ctx.runMutation(internal.siteRun.begin, { ...run, reading: true });
+    return ok({ result: clipped(await runAction(ctx, action, a as Json)) });
+  }
   if (name === "site_read") return ok({ result: clipped(await ctx.runQuery(internal.siteRun.read, run)) });
   // C-197: a site function that talks to Stripe or sends its own emails runs in steps, each under the same guard.
   const steps = !!e.fn.isAction && e.mode !== "owner";

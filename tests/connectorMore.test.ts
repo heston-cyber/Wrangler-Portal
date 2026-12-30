@@ -1,6 +1,7 @@
 // C-197: the parts of the site the connector gained (convex/lib/siteMore.ts). What only the team sees is done at once; what
 // reaches someone waits for the owner's words; nothing with a contract or pay link leaves, a calendar invite included.
 //   CM1 calendar   CM2 messages   CM3 notes and meetings   CM4 lists and boards
+//   CM5 marketing   CM6 Budget   CM7 the Gallery, looks and sun views
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
@@ -147,5 +148,100 @@ describe("C-197 lists and boards", () => {
     await change("boards.setCell", { taskId: task._id, columnId: status.id, value: status.labels[0].id });
     await t.run(async (ctx) => { await ctx.db.patch(task._id, { audience: "client" }); });
     expect(await why(change("boards.setCell", { taskId: task._id, columnId: status.id, value: null }))).toMatch(/portal/);
+  });
+});
+
+describe("C-197 marketing", () => {
+  const blast = async (body: string) => {
+    const id = await change("mktThreads.create", { subject: "Spring news", preview: "What we made", body });
+    return id as string;
+  };
+  beforeEach(() => { vi.stubEnv("BLAST_RESEND_API_KEY", "re_blast"); vi.stubEnv("BLAST_FROM_DOMAIN", "news.example.com"); vi.stubEnv("BLAST_WEBHOOK_SECRET", "whsec_x"); vi.stubEnv("RESEND_API_KEY", "re_main"); vi.stubEnv("CONVEX_SITE_URL", "https://site.example"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  test("CM5.1 an email blast is written at once, goes only on the owner's words, and never with a pay link in it", async () => {
+    await t.run(async (ctx) => { await ctx.db.patch(a.biz, { address: "1 Main St, Tulsa OK" } as never); });
+    const people = { people: [{ email: "maya@harbor.example", name: "Maya" }, { email: "lee@harbor.example", name: "Lee" }], how: "Asked at the open house", sure: true };
+    expect(await why(change("mktPeople.add", people))).toMatch(/site_do/);
+    await go("mktPeople.add", people);
+    const good = await blast("Hi, **come see** what we made."), x = await read("mktThreads.get", { blastId: good });
+    expect(JSON.stringify(x)).toContain("**come see**");
+    const args = { blastId: good, rev: 1, count: 2 };
+    expect(await why(change("mktThreads.send", args))).toMatch(/site_do/);
+    expect(await why(go("mktThreads.send", args, true))).toMatchObject({ tried: true, more: expect.arrayContaining([{ label: "Goes to", value: "2 people" }]) });
+    expect(await rows("mktBlastSends")).toEqual([]);
+    const bad = await blast(`Pay your deposit: ${PAY}`);
+    expect(await why(go("mktThreads.send", { ...args, blastId: bad }))).toMatchObject({ ownerOnly: true });
+    expect(await rows("mktBlastSends")).toEqual([]);
+    await go("mktThreads.send", args);
+    expect((await rows("mktBlastSends")).map((s) => s.email).sort()).toEqual(["lee@harbor.example", "maya@harbor.example"]);
+    expect(await why(change("mktThreads.remove", { blastId: bad }))).toMatch(/site_do/);
+  });
+
+  test("CM5.2 a packet is built at once; its link and changes under an open link wait for the owner's words; no pay link in one", async () => {
+    const id = await change("mktPackets.create", { name: "Brand pack" }), link = (url: string) => ({ packetId: id, kind: "link", title: "See it", url });
+    await change("mktPackets.putItem", link("https://harbor.example"));
+    expect(await why(change("mktPackets.share", { packetId: id, on: true }))).toMatch(/Whoever has the link/);
+    const { result } = await go("mktPackets.share", { packetId: id, on: true });
+    expect(result.url).toMatch(/\/pk\/[\w-]{16,}$/);
+    expect((await read("mktPackets.get", { packetId: id })).url).toBe(result.url);
+    expect(await why(change("mktPackets.putItem", link("https://harbor.example/2")))).toMatch(/link is on/);
+    expect(await why(go("mktPackets.putItem", link(PAY)))).toMatchObject({ ownerOnly: true });
+    await change("mktPackets.share", { packetId: id, on: false });
+    // One already in it, or inside something it points at: the link isn't turned on.
+    await change("mktPackets.putItem", link(PAY));
+    expect(await why(go("mktPackets.share", { packetId: id, on: true }))).toMatchObject({ ownerOnly: true });
+  });
+
+  test("CM5.3 an article is Markdown and its pages stay the editor's; a packet holding one with a pay link isn't shared", async () => {
+    const id = await change("mktJournal.create", { title: "Dawn shoot", body: `## Early\n\nWe left at four. ${PAY}` });
+    expect((await read("mktJournal.get", { articleId: id })).body).toContain("## Early");
+    const packet = await change("mktPackets.create", { name: "Press" });
+    await t.run(async (ctx) => { await ctx.db.patch(id as Id<"mktArticles">, { status: "published", publishedUrl: "https://north.example/dawn" } as never); await ctx.db.patch(packet as Id<"mktPackets">, { items: [{ id: "i1", kind: "article", ref: id, title: "Dawn shoot" }] } as never); });
+    expect(await why(go("mktPackets.share", { packetId: packet, on: true }))).toMatchObject({ ownerOnly: true });
+  });
+
+  test("CM5.4 a post is drafted at once; approving, scheduling and changing one on the schedule wait for the owner's words", async () => {
+    const id = await change("posts.create", { title: "Reel", day: "2030-03-01", time: "09:00" });
+    await change("posts.update", { postId: id, title: "Barn reel" });
+    for (const status of ["approved", "scheduled"]) expect(await why(change("posts.setStatus", { postId: id, status }))).toMatch(/site_do/);
+    expect(await why(change("posts.schedule", { postId: id, day: "2030-03-01", time: "09:00" }))).toMatch(/site_do/);
+    await t.run(async (ctx) => { await ctx.db.patch(id as Id<"posts">, { status: "scheduled" }); });
+    expect(await why(change("posts.update", { postId: id, title: "X" }))).toMatch(/on the schedule/);
+    await go("posts.update", { postId: id, title: "Barn reel 2" });
+    expect(await why(go("social.disconnect", { platform: "instagram" }))).toMatchObject({ ownerOnly: true });
+  });
+});
+
+describe("C-197 Budget", () => {
+  test("CM6.1 lines are added and sorted at once; bank digits, connections and the accountant's file stay the owner's", async () => {
+    const acct = await change("budget.saveAccount", { name: "Checking", kind: "checking" });
+    expect(await why(change("budget.saveAccount", { name: "Card", kind: "card", last4: "4242" }))).toMatch(/bank details/);
+    await t.run(async (ctx) => { await ctx.db.patch(acct as Id<"moneyAccounts">, { last4: "1234" }); });
+    await change("budget.saveAccount", { id: acct, name: "Main checking", kind: "checking" });
+    expect((await rows("moneyAccounts"))[0]).toMatchObject({ name: "Main checking", last4: "1234" });
+    await change("budget.save", { day: "2026-12-01", cents: -4200, payee: "Lens rental", accountId: acct });
+    const seen = JSON.stringify(await read("budget.transactions", { from: "2026-12-01", to: "2026-12-31", tz: "America/Chicago" }));
+    expect(seen).toContain("Lens rental");
+    const line = (await rows("moneyEntries"))[0]!;
+    expect(await why(change("budget.remove", { id: line._id }))).toMatch(/site_do/);
+    for (const [k, x] of [["budgetBank.disconnect", {}], ["budgetTax.forAccountant", { year: 2026 }]] as const) expect(await why(go(k, x)), k).toMatchObject({ ownerOnly: true });
+    expect(await why(read("budgetTax.forAccountant", { year: 2026 }))).toMatchObject({ ownerOnly: true });
+  });
+});
+
+describe("C-197 the Gallery, looks and sun views", () => {
+  const view = { name: "Barn at six", lat: 36.15, lng: -95.99, up: 0, date: "2030-03-01", minute: 1080, middle: { lat: 36.15, lng: -95.99 }, camera: { x: 0, y: 0, dist: 300, az: 200, tilt: 45 }, layers: { look: "outdoor", detailed: true, trees: true, seasons: false, path: true, beam: false, hold: true } };
+  test("CM7.1 folders and recipes at once, deletes on the owner's words, and a shoot's sun view is told to be its crew's too", async () => {
+    await change("pictures.addFolder", { name: "Scouts" });
+    expect(JSON.stringify(await read("pictures.folders"))).toContain("Scouts");
+    const f = (await rows("pictureFolders"))[0]!;
+    expect(await why(change("pictures.removeFolder", { folderId: f._id }))).toMatch(/site_do/);
+    const { id } = await change("sunPlanner.saveView", view);
+    const shootId = await t.run(async (ctx) => await ctx.db.insert("shoots", { businessId: a.biz, projectId: a.project, date: "2030-03-01", call: "08:00", wrap: "17:00", location: "Barn", prepare: [], crew: [], status: "scheduled", calendar: false, history: [], createdAt: 0, updatedAt: 0 } as never));
+    expect(await why(change("sunPlanner.saveView", { ...view, shootId }))).toMatch(/crew booked/);
+    await go("sunPlanner.saveView", { ...view, id, shootId });
+    expect(await rows("sunViews")).toHaveLength(1);
+    expect(await why(change("sunPlanner.renameView", { id, name: "Six" }))).toMatch(/crew booked/);
   });
 });

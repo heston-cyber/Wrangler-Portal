@@ -3,7 +3,7 @@
 import type { QueryCtx } from "../_generated/server";
 
 export type Mode = "read" | "change" | "ask" | "delete" | "owner";
-export type Area = "calendar" | "messages" | "notes" | "meetings" | "projects" | "production" | "crew" | "work" | "creative" | "delivery" | "money" | "sales" | "clients" | "settings" | "home";
+export type Area = "calendar" | "messages" | "notes" | "meetings" | "marketing" | "budget" | "looks" | "projects" | "production" | "crew" | "work" | "creative" | "delivery" | "money" | "sales" | "clients" | "settings" | "home";
 /** A registered Convex function, as the runtime keeps it. */
 export type SiteFn = { _handler: (ctx: unknown, args: unknown) => Promise<unknown>; exportArgs: () => string; isQuery?: boolean; isMutation?: boolean; isAction?: boolean };
 export type Args = Record<string, unknown>;
@@ -19,6 +19,8 @@ export type Entry = {
   outside?: (ctx: QueryCtx, a: Args) => Promise<string | null>;
   /** Worked out from the whole answer before its secrets are dropped (a page's own address, never a bare token). */
   adds?: (answer: Record<string, unknown>) => Record<string, unknown>;
+  /** What a change answers with, when what the function returns is a bare link token: the page's address instead. */
+  gives?: (result: unknown) => unknown;
   /** Fields of the answer that never leave (beyond the W-9, tax, bank and secret ones every answer drops). */
   hide?: string[];
   /** Dec 9: kinds of thing (the guard's own names, e.g. "Review link") this change may make directly, because the
@@ -61,6 +63,9 @@ export const AREAS: Record<Area, string> = {
   messages: "Messages: project channels, team channels and direct messages. What's posted goes out under the owner's name",
   notes: "Notes: the owner's and the team's notes. Their text is Markdown (**bold**, _italic_, # headings, - lists, - [ ] checkboxes, > quotes, [links](https://…), ![pictures](file:ID))",
   meetings: "Meetings: what's coming and what's been, each with its page of notes (Markdown, as in Notes), its people and its calendar event",
+  marketing: "Marketing: ideas, flows, creative kits, the Journal, packets, the Planner's posts and email blasts with their list. Signing in to Instagram or YouTube is the owner's",
+  budget: "Budget: money in and out, sorting lines, receipts, budgets, bank files, mileage and taxes (amounts in whole cents: more than zero came in, less than zero went out). Bank connections are the owner's",
+  looks: "Gallery, LUTs and recipes, and the Sun Planner's saved views. The camera tools themselves stay on the phone",
   work: "Work: tasks with their comments and files, project boards, to-do lists and their items, templates",
   creative: "Creative planning: creative docs and their text (pageText), canvases and mood boards, brand kits",
   delivery: "Delivery: folders, albums, files, publishing",
