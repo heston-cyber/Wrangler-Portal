@@ -335,6 +335,8 @@ export const claimForSend = internalMutation({
     // 15 minutes, longer than a send can still be running (an action stops at 10, each Stripe call at 30 seconds).
     const stuck = i.status === "sending" && Date.now() - i.updatedAt > STUCK_MS;
     if (i.status !== "draft" && !stuck) throw new ConvexError(i.status === "sending" ? "It's already being sent." : i.quiet ? "This invoice was already made. Email it from its page." : "This invoice has already been sent.");
+    // C-197: one that stopped partway may already be out in Stripe, so only the owner finishes it (and Claude's tries never restart its 15 minutes).
+    if (stuck && (ctx as { viaClaude?: boolean }).viaClaude) throw new ConvexError("This invoice stopped partway through being made. The owner finishes it on its page.");
     const biz = await ctx.db.get(ownBusiness(ctx));
     if (!biz?.stripe || biz.stripe.status !== "connected") throw new ConvexError("Connect Stripe first (Settings › Payments).");
     if (!i.lines.length || i.lines.some((l) => !l.description)) throw new ConvexError("Every line needs a description.");
@@ -354,7 +356,7 @@ export const claimForSend = internalMutation({
     const attempt = (i.sendAttempt ?? 0) + 1;
     await ctx.db.patch(i._id, { status: "sending", number, totalCents: t.total, amountRemainingCents: t.total, sendError: undefined, sendAttempt: attempt, pending: { ...(i.pending ?? {}), mode: mode ?? i.pending?.mode ?? "email" }, updatedAt: Date.now() });
     const earlier = (await ctx.db.query("invoices").withIndex("by_bill_email", (q) => q.eq("billTo.email", i.billTo.email)).collect()).find((x) => x.stripe?.accountId === biz.stripe!.accountId && x.stripe?.customerId);
-    return { invoice: { ...i, number }, totals: t, accountId: biz.stripe.accountId, customerId: i.pending?.customerId ?? earlier?.stripe?.customerId ?? null, pending: i.pending ?? null, attempt, by: me.name ?? me.email, business: biz.name };
+    return { invoice: { ...i, number }, totals: t, accountId: biz.stripe.accountId, customerId: i.pending?.customerId ?? earlier?.stripe?.customerId ?? null, pending: i.pending ?? null, attempt, by: me.name ?? me.email, business: biz.name, claude: !!(ctx as { viaClaude?: boolean }).viaClaude };
   },
 });
 
@@ -374,6 +376,7 @@ export const recordSent = internalMutation({
     }
     // Review 2 #3: Stripe's status as applyStripeInvoice reads it (paid, uncollectible), not everything-else-is-open.
     const held = (s.invoice.status === "paid" || s.invoice.status === "uncollectible" ? s.invoice.status : "open") as "paid" | "uncollectible" | "open";
+    if (email === false && held === "paid" && (ctx as { viaClaude?: boolean }).viaClaude) throw new ConvexError("Stripe says this invoice is already paid. The owner finishes it on its page.");
     if (email === false) {
       // Create without emailing: open and payable from its link, nothing announced, no sentAt (reminders count from Email it).
       await audit(ctx, { kind: "sent", text: `made invoice ${s.invoice.number ?? i.number ?? i.title} in Stripe without emailing it`, where: "Payments › Invoices", link: `/payments/invoices/${invoiceId}`, businessId: i.businessId });
@@ -647,6 +650,8 @@ async function finalize(ctx: ActionCtx, invoiceId: Id<"invoices">, email: boolea
         await stripeCall("POST", `invoices/${inv.id}`, { account, form: { number: i.number } });
         const check = await stripeCall("GET", `invoices/${inv.id}`, { account });
         if (Number(check.total) !== c.totals.total) throw new StripeError(`Stripe's total (${check.total}) doesn't match the portal's (${c.totals.total}). Nothing was sent.`, 0, "mismatch");
+        // C-197 review M1: credit the client has in Stripe pays an invoice the moment it's made. Spending it is the owner's.
+        if (c.claude && (Number(check.starting_balance ?? 0) < 0 || Number(check.amount_due ?? check.total) < c.totals.total)) throw new StripeError("This client has credit in Stripe, which would pay this invoice at once. Only the owner makes it; the draft is on the site.", 0, "credit");
         // Review P-a (Nov 21): a key, so a repeated finalize (a reply lost on the way back) can't act twice.
         finalizing = true;
         finalized = await stripeCall("POST", `invoices/${inv.id}/finalize`, { account, idem: k("fin"), form: { auto_advance: false } });

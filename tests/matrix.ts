@@ -66,7 +66,7 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "sign.preview": { versionId: ids.wsVersionId },
     "sign.send": { versionId: ids.wsVersionId }, "sign.voidDocument": { documentId: ids.docId }, "sign.resend": { documentId: ids.docId, signerKey: "client" },
     "sign.extendExpiry": { documentId: ids.docId, days: 7 },
-    "sign.requestsFor": { documentId: ids.docId }, "sign.setHidden": { documentId: ids.docId, hidden: true }, "sign.pendingRequests": {}, "sign.decideRequest": { requestId: ids.requestId, confirm: false },
+    "sign.setHidden": { documentId: ids.docId, hidden: true }, 
     "signDone.retry": { documentId: ids.docId, step: "copies" }, "signDone.downloadAudit": { documentId: ids.docId },
     "wsArchive.status": {}, "wsArchive.authUrl": {}, "wsArchive.disconnect": {},
     "builder.getProfile": {}, "builder.saveProfile": { business: { name: "", legalName: "", contact: "", title: "", email: "", phone: "", address: "" } },
@@ -337,7 +337,6 @@ export function argsFor(ids: Ids): Record<string, Record<string, unknown>> {
     "setupTrack.progress": { businessId: ids.businessId }, "setupTrack.skip": { businessId: ids.businessId, key: "stripe" }, "setupTrack.walked": { businessId: ids.businessId }, "setupTrack.finish": { businessId: ids.businessId }, "setupTrack.macDone": { step: "alerts" },
     // Phase 8a (Nov 18): the one connector's keys and the Confirm page (owner only; waiting answers [] to anyone else)
     "portalKeys.createKey": {}, "portalKeys.listKeys": {}, "portalKeys.revokeKey": { keyId: ids.portalKeyId },
-    "confirm.get": { id: ids.pendingId }, "confirm.waiting": {}, "confirm.confirm": { id: ids.pendingId, hash: "h" }, "confirm.cancel": { id: ids.pendingId }, "confirm.runConfirmed": { id: ids.pendingId },
     "platform.resend": { inviteId: "nope" }, "platform.revoke": { inviteId: "nope" }, "platform.otherInvites": { email: "sam@northline.example" }, // Q4 (Nov 18): admin only
     // MT4 (Dec 22): pausing, limits, requests and the sign-up switch are the platform admin's; the forms are anyone's (signup.test.ts)
     "platform.pause": { businessId: ids.businessId, reason: "Not paid", hard: false }, "platform.unpause": { businessId: ids.businessId }, "platform.trust": { businessId: ids.businessId }, "platform.limitsUsed": {},

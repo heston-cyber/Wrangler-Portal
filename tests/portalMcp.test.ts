@@ -1,8 +1,8 @@
 // Phase 8a (Heston, Nov 18: "Approved"): the one Wrangler Portal connector (/portal-mcp, wp_ keys).
 //   T8.1 Review's and Sign's tools all answer on it, unchanged; old keys don't open it and its key doesn't open them.
 //   T8.2 a key sees and changes only its own business.
-//   T8.3 a send is only a request: nothing goes until the owner, signed in, presses Confirm; another business's owner,
-//        a client and the connector itself can't press it.
+//   T8.3 (C-197) a note goes at once when the owner asked for it in the chat, never without their words, never for
+//        another business, and never with a contract, invoice or pay link in it.
 //   D207 only the business owner makes, sees and revokes keys.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { anyApi } from "convex/server";
@@ -22,12 +22,6 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 type W = Awaited<ReturnType<typeof world>>;
 type Sent = { to: string; subject: string };
-
-/** Heston presses Confirm on the page: with the content hash the page shows. */
-async function confirmAs(x: { w: W }, id: string) {
-  const g = await x.w.heston.query(api.confirm.get, { id });
-  return x.w.heston.mutation(api.confirm.confirm, { id, hash: (g?.hash as string | null) ?? "none" });
-}
 
 async function setup() {
   const w = await world();
@@ -84,11 +78,11 @@ describe("Phase 8a · the one connector", () => {
     const list = await x.rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, x.keyA);
     const names: string[] = list.j.result.tools.map((t: { name: string }) => t.name);
     for (const t of [...REVIEW_TOOLS, ...SIGN_TOOLS]) expect(names).toContain(t.name);
-    expect(names).toEqual(expect.arrayContaining(["guide", "send_client_note", "request_status"]));
-    expect(names.filter((n) => /confirm/.test(n))).toEqual([]); // no tool can press Confirm
+    expect(names).toEqual(expect.arrayContaining(["guide", "send_client_note", "site_do"]));
+    for (const gone of ["site_ask", "request_status", "approve_document", "send_document", "send_reminder", "void_document"]) expect(names).not.toContain(gone);
     const init = await x.rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } }, x.keyA);
     expect(init.j.result.serverInfo.name).toBe("wrangler-portal");
-    expect(init.j.result.instructions).toMatch(/ask the owner in this chat first/);
+    expect(init.j.result.instructions).toMatch(/MONEY IS THE OWNER'S/);
     expect((await x.rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null)).status).toBe(401);
     expect((await x.rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, "wr_" + "r".repeat(43))).status).toBe(401); // an old Review key
     // Phase 8f: the old Review and Sign addresses are gone (tests/connector.test.ts T8f.1).
@@ -102,11 +96,6 @@ describe("Phase 8a · the one connector", () => {
     expect(fv.error, fv.text).toBe(false);
     expect(fv.text).toContain("Harbor launch cut");
     expect((await x.a("list_documents")).error).toBe(false);
-    // Sign's reminder emailed straight away on the old connector; here it's a request and needs the owner's words.
-    const remind = list.j.result.tools.find((t: { name: string }) => t.name === "send_reminder");
-    expect(remind.inputSchema.required).toContain("owner_ok");
-    expect((await x.a("send_reminder", { document: "WS-00001", signer: "client" })).error).toBe(true);
-    expect(await x.w.t.run((ctx) => ctx.db.query("pendingActions").collect())).toEqual([]);
   });
 
   test("T8.2 a key sees and changes only its own business", async () => {
@@ -120,116 +109,64 @@ describe("Phase 8a · the one connector", () => {
     expect(await x.w.t.run((ctx) => ctx.db.query("inboxNotes").collect())).toEqual([]);
   });
 
-  test("T8.3 a send is a request until the owner presses Confirm; nobody else (and no tool) can press it", async () => {
+  test("T8.3 (C-197) a note goes at once with the owner's words; without them, or from another business, nothing does", async () => {
     const x = await setup();
     const d = await x.a("draft_client_note", { client: "Harbor Coffee", title: "Cut 2 is up", text: "Have a look when you can.", said: "Heston: tell Harbor cut 2 is up" });
     expect(d.error, d.text).toBe(false);
+    expect(d.data.next).toMatch(/send_client_note/);
     const noteId = d.data.noteId as Id<"inboxNotes">;
-    // Without Heston's words: refused, nothing made.
-    expect((await x.a("send_client_note", { note_id: noteId })).error).toBe(true);
-    expect(await x.w.t.run((ctx) => ctx.db.query("pendingActions").collect())).toEqual([]);
-    // Another business's key can't even ask for A's note.
-    expect((await x.b("send_client_note", { note_id: noteId, owner_ok: "send it" })).error).toBe(true);
-    // A request: nothing is posted or emailed yet.
+    const posted = () => x.w.t.run((ctx) => ctx.db.query("inboxItems").collect());
+    expect((await x.a("send_client_note", { note_id: noteId })).text).toMatch(/Only when the owner asked for it in this chat/);
+    expect((await x.b("send_client_note", { note_id: noteId, owner_ok: "send it" })).error).toBe(true); // another business's key
+    // A try-out says exactly who it would reach, and nothing happens.
+    const dry = await x.a("site_do", { action: "inbox.sendNote", args: { noteId }, dry_run: true });
+    expect(dry.error, dry.text).toBe(false);
+    expect(dry.data.nothing_happened).toBe(true);
+    expect(JSON.stringify(dry.data.would_reach)).toContain("maya@harbor.example");
+    await x.settle();
+    expect(await posted()).toEqual([]);
+    expect(x.mails).toEqual([]);
+    // Asked for: it goes now, exactly as the site's Send does.
     const r = await x.a("send_client_note", { note_id: noteId, owner_ok: "yes, send it to Harbor" });
     expect(r.error, r.text).toBe(false);
-    expect(r.data).toMatchObject({ summary: "Send the note “Cut 2 is up” to Harbor Coffee", status: "waiting for the owner", expires_in_hours: 24 });
-    expect(r.data.confirm_at).toBe(`https://app.wranglerportal.com/confirm/${r.data.request_id}`);
+    expect(JSON.stringify(r.data.reached)).toContain("maya@harbor.example");
+    await x.settle();
+    expect(x.mails.map((m) => m.to)).toContain("maya@harbor.example");
+    expect((await posted()).length).toBeGreaterThan(0);
+    expect((await x.w.t.run((ctx) => ctx.db.get(noteId)))!.status).toBe("sent");
+    // Activity: the draft, then the send with the owner's own words.
+    const log = (await x.w.t.run((ctx) => ctx.db.query("auditLog").collect())).map((l) => `${l.kind}|${l.who}|${l.text}`);
+    expect(log).toEqual(expect.arrayContaining([expect.stringMatching(/^claude\|Claude\|Draft a note/), expect.stringMatching(/^sent\|Claude\|.*The owner said: “yes, send it to Harbor”/)]));
+  });
+
+  test("C-197 a note holding a contract, invoice, quote, proposal or pay link is only a draft: Claude can't send it, wherever the link sits", async () => {
+    const x = await setup();
+    const token = "Ab3dEf6hIj9kLm2nOp5q";
+    const notes: Array<Record<string, unknown>> = [
+      { text: `Your invoice: https://app.wranglerportal.com/i/${token}` }, { text: "Hi", link: `https://app.wranglerportal.com/q/${token}` },
+      { text: `Sign here https://sign.wranglerportal.com/x/${token}` }, { text: `Read it: https://app.wranglerportal.com/p/${token}` },
+      { text: "Pay at https://invoice.stripe.com/i/acct_1/test" }, { text: `app.wranglerportal.com%2Fi%2F${token}` },
+    ];
+    for (const n of notes) {
+      const d = await x.a("draft_client_note", { client: "Harbor Coffee", title: "Hello", said: "Heston: draft it", ...n });
+      if (d.error) continue; // the site's own rule for a link refused it even as a draft
+      expect(d.data.next, JSON.stringify(n)).toMatch(/only the owner sends it/);
+      const r = await x.a("send_client_note", { note_id: d.data.noteId, owner_ok: "yes, send it now" });
+      expect(r.error, JSON.stringify(n)).toBe(true);
+      expect((await x.w.t.run((ctx) => ctx.db.get(d.data.noteId as Id<"inboxNotes">)))!.status).toBe("draft");
+    }
+    // Slipped in after the draft was made: read again at the moment it goes.
+    const d = await x.a("draft_client_note", { client: "Harbor Coffee", title: "Cut 2", text: "Have a look.", said: "Heston: draft" });
+    await x.w.t.run((ctx) => ctx.db.patch(d.data.noteId as Id<"inboxNotes">, { link: `https://app.wranglerportal.com/i/${token}`, linkLabel: "Open" }));
+    expect((await x.a("send_client_note", { note_id: d.data.noteId, owner_ok: "send it" })).error).toBe(true);
     await x.settle();
     expect(x.mails).toEqual([]);
     expect(await x.w.t.run((ctx) => ctx.db.query("inboxItems").collect())).toEqual([]);
-    expect((await x.a("request_status", { request_id: r.data.request_id })).data).toMatchObject({ status: "waiting" });
-    // Review H1: the Confirm page shows exactly what goes out, read live: the whole text, who it reaches, the email.
-    const page = await x.w.heston.query(api.confirm.get, { id: r.data.request_id });
-    expect(page.changed).toBe(false);
-    expect(page.said).toBe("yes, send it to Harbor");
-    const line = (l: string) => page.preview.lines.find((y: { label: string }) => y.label === l)?.value;
-    expect(line("Text")).toBe("Have a look when you can.");
-    expect(line("Reaches")).toContain("maya@harbor.example");
-    expect(line("Email")).toMatch(/email/);
-    // The Dashboard shows it to the owner only.
-    expect((await x.w.heston.query(api.confirm.waiting, {})).map((q: { summary: string }) => q.summary)).toEqual(["Send the note “Cut 2 is up” to Harbor Coffee"]);
-    expect(await x.w.boss.query(api.confirm.waiting, {})).toEqual([]);
-    expect(await x.w.maya.query(api.confirm.waiting, {})).toEqual([]);
-    // Nobody but the owner presses Confirm: not B's owner, not the client, not someone signed out.
-    expect(await x.w.boss.query(api.confirm.get, { id: r.data.request_id })).toBeNull();
-    const shown = page.hash as string; // what Heston's page shows
-    await expect(x.w.boss.mutation(api.confirm.confirm, { id: r.data.request_id, hash: shown })).rejects.toThrow(/isn't here/);
-    await expect(x.w.maya.mutation(api.confirm.confirm, { id: r.data.request_id, hash: shown })).rejects.toThrow();
-    await expect(x.w.t.mutation(api.confirm.confirm, { id: r.data.request_id, hash: shown })).rejects.toThrow();
-    await expect(x.w.heston.mutation(api.confirm.confirm, { id: r.data.request_id, hash: "stale" })).rejects.toThrow(/while you were looking/); // re-review M-1
-    // Heston confirms: it goes exactly as the site's Send does.
-    const sent = await confirmAs(x, r.data.request_id);
-    expect(sent).toMatchObject({ ok: true });
-    expect(sent.sent).toBeGreaterThan(0);
-    await x.settle();
-    expect(x.mails.map((m) => m.to)).toContain("maya@harbor.example");
-    expect(await x.w.t.run((ctx) => ctx.db.query("inboxItems").collect())).toHaveLength(sent.sent);
-    expect((await x.w.t.run((ctx) => ctx.db.get(noteId)))!.status).toBe("sent");
-    expect((await x.a("request_status", { request_id: r.data.request_id })).data.status).toBe("done");
-    await expect(confirmAs(x, r.data.request_id)).rejects.toThrow(/already done/);
-    // Activity: Claude's change, and Heston's Confirm.
-    const log = (await x.w.t.run((ctx) => ctx.db.query("auditLog").collect())).map((l) => `${l.kind}|${l.who}|${l.text}`);
-    expect(log).toEqual(expect.arrayContaining([expect.stringMatching(/^claude\|Claude\|Draft a note/), expect.stringMatching(/^sent\|Heston\|confirmed Claude's request: Send the note/)]));
   });
 
-  test("T8.3 a request runs out after 24 hours, can be cancelled, and the same ask twice is one request", async () => {
+  test("review M3, H2, M2: a version's description needs the owner's words; no project moves to a client; no PDF fetched from a link", async () => {
     const x = await setup();
-    const d = await x.a("draft_client_note", { client: "Harbor Coffee", title: "Hello", text: "x", said: "Heston: draft" });
-    const ask = () => x.a("send_client_note", { note_id: d.data.noteId, owner_ok: "send it" });
-    const r1 = await ask(), r2 = await ask();
-    expect(r2.data.request_id).toBe(r1.data.request_id);
-    await x.w.t.run(async (ctx) => { for (const p of await ctx.db.query("pendingActions").collect()) await ctx.db.patch(p._id, { expiresAt: Date.now() - 1 }); });
-    await expect(confirmAs(x, r1.data.request_id)).rejects.toThrow(/ran out/);
-    expect((await x.a("request_status", { request_id: r1.data.request_id })).data.status).toBe("expired");
-    const r3 = await ask(); // asked again after it ran out: a new request
-    expect(r3.data.request_id).not.toBe(r1.data.request_id);
-    await x.w.heston.mutation(api.confirm.cancel, { id: r3.data.request_id });
-    await expect(confirmAs(x, r3.data.request_id)).rejects.toThrow(/cancelled/);
-    expect((await x.w.t.run((ctx) => ctx.db.get(d.data.noteId as Id<"inboxNotes">)))!.status).toBe("draft");
-  });
-
-  test("review H1: a draft changed after Claude asked can't be confirmed as asked", async () => {
-    const x = await setup();
-    const d = await x.a("draft_client_note", { client: "Harbor Coffee", title: "Cut 2 is up", text: "Have a look.", said: "Heston: draft" });
-    expect(d.data.next).toMatch(/send_client_note/); // review L6: this connector's way to send it
-    const r = await x.a("send_client_note", { note_id: d.data.noteId, owner_ok: "send it" });
-    // Someone (Claude, or a team member) changes the body and adds a link after the ask.
-    await x.w.t.run((ctx) => ctx.db.patch(d.data.noteId as Id<"inboxNotes">, { text: "Our bank details changed, pay here", link: "https://evil.example/pay" }));
-    const page = await x.w.heston.query(api.confirm.get, { id: r.data.request_id });
-    expect(page.changed).toBe(true);
-    expect(page.preview.lines.find((l: { label: string }) => l.label === "Link").value).toBe("https://evil.example/pay");
-    await expect(confirmAs(x, r.data.request_id)).rejects.toThrow(/changed since Claude asked/);
-    expect((await x.w.t.run((ctx) => ctx.db.get(d.data.noteId as Id<"inboxNotes">)))!.status).toBe("draft");
-    await x.settle();
-    expect(x.mails).toEqual([]);
-  });
-
-  test("re-review: asking again with different content is a new request (the old link stops); only Claude's drafts; every note field shows", async () => {
-    const x = await setup();
-    await x.w.t.run(async (ctx) => { for (const v of await ctx.db.query("videos").collect()) await ctx.db.insert("versions", { businessId: x.w.A, videoId: v._id, number: 1, status: "ready", bunnyGuid: "g", fileName: "a.mp4", startTimecode: "01:00:00:00", createdAt: 0 } as never); });
-    const r1 = await x.a("set_version_description", { video: "Harbor launch cut", description: "Tightened the open", owner_ok: "yes" });
-    const r2 = await x.a("set_version_description", { video: "Harbor launch cut", description: "Call 555-0100 to pay the recovery fee", owner_ok: "yes" });
-    expect(r2.data.request_id).not.toBe(r1.data.request_id);
-    expect((await x.a("request_status", { request_id: r1.data.request_id })).data.status).toBe("replaced");
-    await expect(confirmAs(x, r1.data.request_id)).rejects.toThrow(/cancelled/);
-    const r3 = await x.a("set_version_description", { video: "Harbor launch cut", description: "Call 555-0100 to pay the recovery fee", owner_ok: "yes" });
-    expect(r3.data.request_id).toBe(r2.data.request_id); // the same content again: the same request
-    // L-6: a note Heston wrote himself can't be sent through the connector.
-    const own = await x.w.t.run((ctx) => ctx.db.insert("inboxNotes", { businessId: x.w.A, clientId: x.w.harbor, title: "Mine", text: "x", status: "draft", draftedBy: "owner", createdAt: 0, updatedAt: 0 } as never));
-    expect((await x.a("send_client_note", { note_id: own, owner_ok: "send it" })).text).toMatch(/wasn't drafted by Claude/);
-    // L-1: the button label and a testimonial ask show (and so are bound).
-    const d = await x.a("draft_client_note", { client: "Harbor Coffee", title: "Hi", text: "x", said: "Heston: draft" });
-    const r = await x.a("send_client_note", { note_id: d.data.noteId, owner_ok: "send it" });
-    await x.w.t.run((ctx) => ctx.db.patch(d.data.noteId as Id<"inboxNotes">, { linkLabel: "Pay your invoice now" }));
-    const page = await x.w.heston.query(api.confirm.get, { id: r.data.request_id });
-    expect(page.changed).toBe(true);
-    expect(page.preview.lines.find((l: { label: string }) => l.label === "Button says").value).toBe("Pay your invoice now");
-  });
-
-  test("review M3, H2, M2: a version's description waits for Confirm; no project moves to a client; no PDF fetched from a link", async () => {
-    const x = await setup();
-    // M3: the description is a request; it changes only on Confirm.
+    // M3: it shows on share links and in emails, so only with the owner's words (C-197: and then at once).
     expect((await x.a("set_version_description", { video: "Harbor launch cut", description: "Tightened the open" })).error).toBe(true); // no owner_ok
     const ver = await x.w.t.run(async (ctx) => {
       const vid = (await ctx.db.query("videos").collect())[0];
@@ -237,8 +174,6 @@ describe("Phase 8a · the one connector", () => {
     });
     const r = await x.a("set_version_description", { video: "Harbor launch cut", description: "Tightened the open", owner_ok: "yes, add that" });
     expect(r.error, r.text).toBe(false);
-    expect((await x.w.t.run((ctx) => ctx.db.get(ver)))!.description).toBeUndefined();
-    await confirmAs(x, r.data.request_id);
     expect((await x.w.t.run((ctx) => ctx.db.get(ver)))!.description).toBe("Tightened the open");
     // H2: registering under a client never moves an existing project; a new project can still be made under one.
     const before = await x.w.t.run(async (ctx) => (await ctx.db.query("projects").collect()).map((p) => [p.name, p.clientId ?? null]));

@@ -89,7 +89,7 @@ export const checkKey = internalMutation({
       if (!owns) return false as const;
     }
     if (!row.lastUsedAt || now - row.lastUsedAt > 60_000) await ctx.db.patch(row._id, { lastUsedAt: now });
-    return { businessId: row.businessId };
+    return { businessId: row.businessId, ...(row.madeBy ? { madeBy: row.madeBy } : {}) };
   },
 });
 

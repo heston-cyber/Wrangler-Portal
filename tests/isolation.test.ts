@@ -233,8 +233,8 @@ describe("two businesses", { timeout: 30_000 }, () => { // R9 review: the first 
   });
 
   // Phase 8b (CLAUDE.md rule 5): B's Claude connector key runs every site action with A's record ids, the way B's
-  // owner's own pages would: nothing of A comes back, and nothing of A changes (asks are tried and undone, and the
-  // request they make is B's).
+  // owner's own pages would: nothing of A comes back, and nothing of A changes (C-197: asks and deletes really run,
+  // as B's owner).
   test("Phase 8b: B's connector key gets nothing of A from any site action, and changes nothing of A", async () => {
     const { t, ids, a, bSub } = await twoBusinesses();
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
@@ -245,8 +245,8 @@ describe("two businesses", { timeout: 30_000 }, () => { // R9 review: the first 
     const aIds = Object.entries(ids).filter(([k]) => !/Sub$/.test(k) && k !== "storageId").map(([, v]) => String(v));
     const leaks: string[] = [];
     for (const [name, e] of Object.entries(ACTIONS)) {
-      const tool = e.mode === "read" ? "site_read" : e.mode === "change" ? "site_change" : "site_ask";
-      const args = { action: name, args: table[name] ?? {}, ...(tool === "site_ask" ? { owner_ok: "yes, go ahead" } : {}) };
+      const tool = e.mode === "read" ? "site_read" : e.mode === "change" ? "site_change" : "site_do";
+      const args = { action: name, args: table[name] ?? {}, ...(tool === "site_do" ? { owner_ok: "yes, go ahead" } : {}) };
       const r = await t.fetch("/portal-mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }) });
       const json = await r.text();
       const hit = aIds.find((id) => json.includes(id) && !JSON.stringify(args).includes(id)); // A's ids it was handed don't count
@@ -287,14 +287,13 @@ describe("two businesses", { timeout: 30_000 }, () => { // R9 review: the first 
       ["list_documents", { status: "all" }], ["get_document", { document: I.docId }], ["get_document", { document: "WS-00001" }], ["get_document", { document: "D" }],
       ["create_document", { title: "B's own", pdf_base64: "JVBERi0=", signers: [{ name: "Q", email: "q@b.example" }] }],
       ["update_document", { document: I.docId, title: "x" }], ["preview_document", { document: I.docId }],
-      ["approve_document", { document: I.docId, owner_ok: ok }], ["send_document", { document: I.docId, owner_ok: ok }], ["void_document", { document: I.docId, owner_ok: ok }],
-      ["send_reminder", { document: I.docId, signer: "client", owner_ok: ok }], ["get_audit_trail", { document: I.docId }], ["get_signed_pdf", { document: I.docId }],
+      ["get_audit_trail", { document: I.docId }], ["get_signed_pdf", { document: I.docId }],
       ["list_templates", {}], ["get_template", { template: I.templateId }], ["list_drafts", {}], ["create_draft", { template: I.templateId }],
       ["get_draft", { draft: I.buildId }], ["update_draft", { draft: I.buildId, title: "x" }], ["import_pdf", { document: I.docId }],
       ["draft_to_signing", { draft: I.buildId }], ["save_draft_as_template", { draft: I.buildId, name: "x" }],
       ["list_proposals", {}], ["get_proposal", { proposal: I.proposalId }], ["get_proposal", { proposal: "X-P-0001" }],
       ["write_proposal_draft", { proposal: I.proposalId, markdown: "# x" }], ["verify_pdf", { sha256: "a".repeat(64) }],
-      ["send_client_note", { note_id: I.inboxNoteId, owner_ok: ok }], ["request_status", { request_id: I.pendingId }],
+      ["send_client_note", { note_id: I.inboxNoteId, owner_ok: ok }],
     ];
     // Every Review and Sign tool is in the sweep, so a new one can't slip past it.
     const covered = new Set(calls.map(([n]) => n));

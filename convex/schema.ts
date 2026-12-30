@@ -422,6 +422,7 @@ export default defineSchema({
 
   // Phase 8a (D208–D209): something Claude asked to send or delete through the connector. It does nothing until the
   // owner, signed in on the site, presses Confirm on its page (/confirm/<id>). Heston's words in chat are kept with it.
+  // C-197 (Dec 30): no longer used. The connector does what Heston asks for at once; old rows stay as a record.
   pendingActions: defineTable({
     businessId: v.optional(v.id("businesses")),
     kind: v.string(),            // e.g. "note.send"; the registry in convex/confirm.ts says what each does
@@ -619,6 +620,7 @@ export default defineSchema({
     sentAt: v.optional(v.number()),
     sentVersion: v.optional(v.number()),
     expiresAt: v.optional(v.number()),   // links stop working after this
+    linksOnly: v.optional(v.boolean()),  // C-197 (Heston, Dec 30): sent with "Make links, don't email": the owner sends each link themselves
     voidedAt: v.optional(v.number()),
     voidReason: v.optional(v.string()),
     completedAt: v.optional(v.number()), // every client signer has signed

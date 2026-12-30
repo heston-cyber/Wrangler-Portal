@@ -32,7 +32,7 @@ export type McpConfig = {
   callTool: (ctx: ActionCtx, name: string, args: Json) => Promise<ToolResult>;
   /** Is this request's key live? (The key comes from Authorization: Bearer, X-API-Key, or the address.) */
   // A live key: false, or the business it belongs to (Phase 0.5d step 4: the connector then acts only for it).
-  authorized: (ctx: ActionCtx, key: string) => Promise<false | { businessId: Id<"businesses"> | null }>; // null is refused (8f review L3)
+  authorized: (ctx: ActionCtx, key: string) => Promise<false | { businessId: Id<"businesses"> | null; madeBy?: Id<"users"> }>; // null is refused (8f review L3)
   keyPrefix: string;          // "wp_"
   pathPrefix: string;         // "/portal-mcp": the key can also ride in the address as <pathPrefix>/<key>
   unauthorized: string;       // what a request without a working key is told
@@ -119,6 +119,10 @@ async function handle(ctx: ActionCtx, req: Request, msg: Rpc, cfg: McpConfig): P
   }
 }
 
+/** The owner who made the key each request came with. */
+const MAKERS = new WeakMap<object, Id<"users">>();
+export const makerOf = (ctx: ActionCtx): Id<"users"> | undefined => MAKERS.get(ctx);
+
 export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): Promise<Response> {
   const origin = req.headers.get("origin");
   if (origin && !ALLOWED_ORIGINS.some((r) => r.test(origin))) return rpcError(null, -32000, "Origin not allowed", undefined, 403);
@@ -130,9 +134,10 @@ export async function servePost(ctx: ActionCtx, req: Request, cfg: McpConfig): P
   }
   if (await ctx.runQuery(internal.business.paused, { businessId: who.businessId })) return rpcError(null, -32002, PAUSED, undefined, 403); // MT4
   ctx = forBusiness(ctx, who.businessId); // every tool call from here on sees only the key's business
+  if (who.madeBy) MAKERS.set(ctx, who.madeBy);
   // Phase 9 step 6b: the connector's wording is the same for every business ("the owner"); the one line that differs
   // says whose key this is, so Claude knows who the owner is.
-  const whose: { business: string; owner: string | null } = await ctx.runQuery(internal.business.connectorOwner, {});
+  const whose: { business: string; owner: string | null } = await ctx.runQuery(internal.business.connectorOwner, { by: who.madeBy });
   cfg = { ...cfg, instructions: `${whoseLine(whose)}\n${cfg.instructions}`, callTool: withOldNames(cfg.callTool) };
   let body: unknown;
   try { body = await req.json(); } catch { return rpcError(null, -32700, "Parse error", undefined, 400); }

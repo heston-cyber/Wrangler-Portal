@@ -3,14 +3,12 @@
 //   notes    client and guest notes still open with no reply yet, one row per person per version
 //   doc      a sent document waiting on a client signer whose turn it is (with Remind)
 //   draft    an Inbox note Claude drafted, waiting for you to confirm it on the site
-//   request  something Claude asked to do in Sign (approve, send, cancel), waiting for you to confirm
 import { v } from "convex/values";
 import { query } from "./lib/functions";
 import { requireMe } from "./lib/access";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { docLabel, OWNER_KEY } from "./lib/wsLayout";
-import { REQUEST_TTL, stillFits } from "./sign";
 import { quoteNeeds } from "./quotes";
 import { proposalNeeds } from "./proposals";
 import { footageNeeds } from "./footage";
@@ -27,7 +25,7 @@ const MAX_NOTE_GROUPS = 10;
 
 export type Need =
   | { kind: "notes"; at: number; who: string; count: number; videoId: Id<"videos">; video: string; version: number }
-  | { kind: "doc"; at: number; documentId: Id<"wsDocuments">; label: string; title: string; waitingOn: string[]; signerKey: string; sentAt: number; client: string | null; lastEmailAt: number | null }
+  | { kind: "doc"; at: number; documentId: Id<"wsDocuments">; label: string; title: string; waitingOn: string[]; signerKey: string; sentAt: number; client: string | null; lastEmailAt: number | null; made?: boolean }
   | { kind: "draft"; at: number; noteId: Id<"inboxNotes">; title: string; client: string | null }
   | { kind: "request"; at: number; documentId: Id<"wsDocuments">; label: string; title: string; what: "approve" | "send" | "cancel" }
   | { kind: "quote"; at: number; quoteId: Id<"quotes">; number: string; company: string; title: string; what: "accepted" | "declined"; who: string } // Phase 3b
@@ -85,18 +83,14 @@ export const needs = query({
         kind: "doc", at: d.sentAt ?? d.updatedAt, documentId: d._id, label: docLabel(d.number), title: d.title,
         waitingOn: waiting.map((s) => s.name), signerKey: waiting[0].signerKey, sentAt: d.sentAt ?? d.updatedAt,
         client: await docClient(ctx, sig.map((s) => s.email)), lastEmailAt: Math.max(...waiting.map((s) => s.lastEmailAt ?? 0)) || null,
+        ...(d.linksOnly && !waiting[0].lastEmailAt ? { made: true } : {}), // C-197: the owner sends this link; the portal has emailed nobody
       });
     }
 
-    // Claude's drafts and requests: nothing happens until you confirm them on the site.
+    // Claude's drafts: one goes when you send it, or ask Claude to.
     for (const n of await ctx.db.query("inboxNotes").withIndex("by_status", (q) => q.eq("status", "draft")).order("desc").collect()) {
       if (n.draftedBy !== "claude") continue;
       out.push({ kind: "draft", at: n.createdAt, noteId: n._id, title: n.title, client: (await ctx.db.get(n.clientId))?.name ?? null });
-    }
-    for (const r of await ctx.db.query("wsRequests").withIndex("by_status", (q) => q.eq("status", "pending")).order("desc").take(50)) {
-      if (now - r.createdAt >= REQUEST_TTL) continue;
-      const d = await ctx.db.get(r.documentId);
-      if (d && stillFits(r.what, d.status)) out.push({ kind: "request", at: r.createdAt, documentId: d._id, label: docLabel(d.number), title: d.title, what: r.what });
     }
 
     // Phase 3b: a quote the client answered, until the owner drafts from it (accepted) or has seen it (declined).

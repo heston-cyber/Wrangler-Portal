@@ -23,7 +23,6 @@ import { clock, shootDay } from "../projects/Shoots";
 import { FollowUpRow } from "../crm/common";
 import { DEFAULT_TOOLS, type Tools, type WidgetKey } from "../../../convex/lib/tools";
 import { OutstandingCard, RevenueYearCard } from "../payments/ReportsWidgets";
-import { ClaudeWaiting } from "../connector/Confirm";
 
 // Phase 2b: monthly recurring and any past-due subscription (loaded with the Payments code).
 const Recurring = lazy(() => import("../payments/PaymentsOverview").then((m) => ({ default: m.Recurring })));
@@ -81,7 +80,7 @@ function NeedRow({ n, remind, cancelSigning }: { n: Need; remind: (n: Extract<Ne
   // Each row's menu: Open (and Share, Copy link), plus its own actions, the same as its button and the page's.
   const menu: ItemSpec | undefined = !href ? undefined : n.kind === "doc" ? {
     id: href, title: n.title, href, actions: [
-      { key: "remind", label: "Remind", run: () => remind(n) },
+      { key: "remind", label: n.made ? "Email it" : "Remind", run: () => remind(n) },
       { key: "cancel", label: "Cancel signing…", danger: true, run: (v) => cancelSigning(n, v?.reason),
         form: { title: () => `Cancel signing for ${n.label}? The signing links stop working and everyone who was sent it is emailed that it was cancelled.`, fields: [{ key: "reason", label: "Reason (optional, included in the email)", optional: true }], yes: () => "Cancel signing" } },
     ],
@@ -103,7 +102,7 @@ function NeedRow({ n, remind, cancelSigning }: { n: Need; remind: (n: Extract<Ne
         title={<><span className="pc-only">{n.title} waiting on {n.waitingOn.map(first).join(" and ")}</span><span className="ph-only">{n.title} waiting</span></>}
         meta={<><span className="pc-only">{n.label} · sent {monthDay(n.sentAt)}{n.client ? ` · ${n.client}` : ""}</span><span className="ph-only">{n.label} · on {n.waitingOn.map(first).join(" and ")}{dayText ? ` · ${dayText}` : ""}</span></>}
         chip={dayText ? <span className="pc-only"><StatusChip tone="warning">{dayText}</StatusChip></span> : undefined}
-        action={<Button size="sm" loading={busy} onClick={async () => { setBusy(true); try { await remind(n); } finally { setBusy(false); } }}>Remind</Button>} />
+        action={<Button size="sm" loading={busy} onClick={async () => { setBusy(true); try { await remind(n); } finally { setBusy(false); } }}>{n.made ? "Email it" : "Remind"}</Button>} />
     );
   }
   if (n.kind === "quote") {
@@ -292,7 +291,7 @@ export default function OwnerHome() {
   const [toast, show] = useToast();
   const now = Date.now();
   const remind = async (n: Extract<Need, { kind: "doc" }>) => {
-    try { await resend({ documentId: n.documentId as Id<"wsDocuments">, signerKey: n.signerKey }); show(`Reminder sent to ${first(n.waitingOn[0])}.`); }
+    try { await resend({ documentId: n.documentId as Id<"wsDocuments">, signerKey: n.signerKey }); show(`${n.made ? "Link emailed" : "Reminder sent"} to ${first(n.waitingOn[0])}.`); }
     catch (e) { show(errText(e)); }
   };
   const shownClients = (clients ?? []).slice().sort((a, b) => Number(b.toSign + b.toReview > 0) - Number(a.toSign + a.toReview > 0) || a.name.localeCompare(b.name)).slice(0, 5);
@@ -391,7 +390,6 @@ export default function OwnerHome() {
     <TopBar><span className="here">Dashboard</span></TopBar>
     <div className="wp-page wp-home pov">
       <PageHeader title="Dashboard" sub="What needs you today." actions={<ButtonLink variant="secondary" to="/settings/tools" iconEnd={false}>Customize</ButtonLink>} />
-      <ClaudeWaiting /> {/* Phase 8a: connector requests waiting for the owner's Confirm; nothing when there are none */}
       {watch && watch.open > 0 && <SiteWatchRow w={watch} />}
       {dash && dash.coming[0] && (() => { // Phase 9 (D232): the What's next card: the next shoot, with its sheet one press away
         const c = dash.coming[0]; const b = sheetBits(c, dash.today, true);

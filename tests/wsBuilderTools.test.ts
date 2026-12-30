@@ -192,9 +192,9 @@ describe("T-B4.3 a contract made with the builder through the connector", () => 
     await x.call("update_draft", { draft: c.data.draft_id, deposit_percent: 50 });
     const again = await x.call("draft_to_signing", { draft: c.data.draft_id });
     expect(again.data).toMatchObject({ document: "WS-00001", rebuilt: true, payment: { amount: 3200 } });
-    // Approval still needs Heston's words.
-    const r0 = await x.call("approve_document", { document: "WS-00001" });
-    expect(r0.error).toBe(true);
+    // Approving is the owner's own button: there's no tool for it (C-197).
+    const tools = (await import("../convex/portalMcp")).TOOLS.map((t) => t.name);
+    for (const n of ["approve_document", "send_document", "send_reminder", "void_document"]) expect(tools).not.toContain(n);
     // Save as a template keeps no client.
     const st = await x.call("save_draft_as_template", { draft: c.data.draft_id, name: "Brand film agreement" });
     expect(st.error, st.text).toBe(false);

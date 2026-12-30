@@ -11,7 +11,7 @@ const api = anyApi;
 const modules = import.meta.glob("../convex/**/*.ts");
 
 export type Call = { method: string; path: string; query: string; account: string | null; form: Record<string, string> };
-export function fakeStripe(opts: { payments?: unknown[]; invoiceStatus?: string; totalOverride?: number; sub?: Record<string, unknown>; subInvoice?: Record<string, unknown>; payError?: string; subList?: unknown[] } = {}) {
+export function fakeStripe(opts: { credit?: number; payments?: unknown[]; invoiceStatus?: string; totalOverride?: number; sub?: Record<string, unknown>; subInvoice?: Record<string, unknown>; payError?: string; subList?: unknown[] } = {}) {
   const calls: Call[] = [];
   let total = 0;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
@@ -45,7 +45,7 @@ export function fakeStripe(opts: { payments?: unknown[]; invoiceStatus?: string;
     if (/^invoices\/in_1/.test(path)) {
       const status = path.endsWith("/finalize") ? "open" : opts.invoiceStatus ?? "open";
       if (!total) total = 450000; // a fresh stand-in (after Send) answers for the invoice made earlier
-      return ok({ id: "in_1", status, number: "WRNGLR-0001", total: opts.totalOverride ?? total, amount_paid: status === "paid" ? total : 0, amount_remaining: status === "paid" ? 0 : total, livemode: false,
+      return ok({ id: "in_1", status, ...(opts.credit ? { starting_balance: -opts.credit } : {}), number: "WRNGLR-0001", total: opts.totalOverride ?? total, amount_paid: status === "paid" ? total : 0, amount_remaining: status === "paid" ? 0 : total, livemode: false,
         hosted_invoice_url: "https://invoice.stripe.com/i/in_1", invoice_pdf: "https://pay.stripe.com/in_1.pdf",
         ...(query.includes("confirmation_secret") ? { confirmation_secret: { client_secret: "pi_1_secret_abc", type: "payment_intent" } } : {}) });
     }

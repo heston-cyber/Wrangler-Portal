@@ -1,12 +1,11 @@
 // Wrangler Review's Claude tools. They were their own connector at <convex site>/mcp until Phase 8f (Heston, Nov 19:
 // "There should only be one main one for everything"); now they're served only by the one Wrangler Portal connector
 // (portalMcp.ts), which imports TOOLS, INSTRUCTIONS and callTool from here.
-import { WATCH_NEXT } from "./lib/watch";
 import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { frameTc, isValidTc, nominal, tcToFrames } from "./lib/frames";
 import type { TranscriptFile } from "./lib/transcript";
-import { fail, ok, text, type Content, type Json, type Tool, type ToolResult } from "./lib/mcpServer";
+import { fail, makerOf, ok, text, type Content, type Json, type Tool, type ToolResult } from "./lib/mcpServer";
 import { SITE_SLASH } from "./lib/site";
 
 
@@ -15,7 +14,7 @@ Typical flow when the owner says they left notes or revisions: find_videos (if y
 add_note writes a note of your own on a version (a frame, a range or the whole video); it's private to the owner, who shares it with the client themself. move_note moves a text note saved on the wrong frame or range.
 get_transcript gives what's said in the cut, pinned to frames; use it to find a line by its words or to read around a note.
 To put notes into DaVinci Resolve as markers, use get_resolve_markers and follow its placement rules: confirm the timeline's frame rate, start timecode and length match the render before placing anything; if they don't, stop and tell the owner.
-Videos and Dropbox (Dec 9, 2026): the numbered register is paused. Every video has a folder in Dropbox › Apps/Wrangler Review: Clients/<Client>/<Project>/<Video>/ or Projects/<Project>/<Video>/ (a project holds as many videos as it has video folders). A video file saved directly in a video's folder becomes that video's next version, whatever the file is called (_v3 at the end of the name is used when that version is free); a file anywhere else isn't picked up, and Settings › Dropbox says why. The portal's title is the video's name; a file name never changes it. Folders and the portal stay in step both ways: rename or move a client, project or video here and its folder is renamed or moved; rename or move a folder in Dropbox and the portal follows. register_video makes a new video (and its folder) and says where to render; next_render_name gives a video's folder and next version; rename_video renames a video (its folder follows); site_change library.moveVideo moves a video to another project, library.renameProject and library.renameClient rename those; site_ask homes.moveProject moves a project to another client. A render still named the old way (NNNNN_ShortTitle_vN) goes to its number's video. add_to_register is only for when the owner asks for a number. set_version_description asks the owner to confirm what changed in a version (it shows on share links). find_videos also finds a video by its number. The Wrangler Review presets play as rendered; other files are converted first.`;
+Videos and Dropbox (Dec 9, 2026): the numbered register is paused. Every video has a folder in Dropbox › Apps/Wrangler Review: Clients/<Client>/<Project>/<Video>/ or Projects/<Project>/<Video>/ (a project holds as many videos as it has video folders). A video file saved directly in a video's folder becomes that video's next version, whatever the file is called (_v3 at the end of the name is used when that version is free); a file anywhere else isn't picked up, and Settings › Dropbox says why. The portal's title is the video's name; a file name never changes it. Folders and the portal stay in step both ways: rename or move a client, project or video here and its folder is renamed or moved; rename or move a folder in Dropbox and the portal follows. register_video makes a new video (and its folder) and says where to render; next_render_name gives a video's folder and next version; rename_video renames a video (its folder follows); site_change library.moveVideo moves a video to another project, library.renameProject and library.renameClient rename those; site_do homes.moveProject moves a project to another client. A render still named the old way (NNNNN_ShortTitle_vN) goes to its number's video. add_to_register is only for when the owner asks for a number. set_version_description says what changed in a version (it shows on share links, so only when the owner asked for it). find_videos also finds a video by its number. The Wrangler Review presets play as rendered; other files are converted first.`;
 
 
 const videoArgs = {
@@ -127,7 +126,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "set_version_description", title: "Describe a version",
-    description: "Asks to set what changed in a version, e.g. \"Step 3: VO and music; tightened the open\" (the latest version unless you pass version). It shows on share links and in \"new cut\" emails, so it changes when the owner confirms on the site (confirm_at). ONLY after the owner says so in this chat; pass their words as owner_ok.",
+    description: "Sets what changed in a version, e.g. \"Step 3: VO and music; tightened the open\" (the latest version unless you pass version). It shows on share links and in \"new cut\" emails, so only when the owner asked for it in this chat; pass their words as owner_ok.",
     inputSchema: { type: "object", properties: { video_id: videoArgs.video_id, video: videoArgs.video, version: videoArgs.version, description: { type: "string", description: "What changed, in a sentence or two." }, owner_ok: { type: "string", minLength: 3, description: "What the owner said in this chat telling you to do this, in their words." } }, required: ["description", "owner_ok"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
@@ -145,7 +144,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "draft_follow_up", title: "Draft a follow-up",
-    description: "Wrangler Portal (Phase 3): drafts a follow-up reminder on Clients › Follow-ups. It does nothing until the owner confirms it there. Only draft one when the owner asks in this chat.",
+    description: "Wrangler Portal (Phase 3): drafts a follow-up reminder on Clients › Follow-ups. It does nothing until the owner confirms it there. Only draft one when the owner asks in this chat (site_change crm.addFollowUp adds one that counts at once).",
     inputSchema: { type: "object", properties: {
       who: { type: "string", description: "The person to follow up with." }, about: { type: "string", description: "What it's about, one line." },
       due: { type: "string", description: "yyyy-mm-dd" }, company: { type: "string", description: "Optional: the company (a client's name)." }, note: { type: "string", description: "Optional." },
@@ -153,7 +152,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "draft_ledger_entry", title: "Draft a job ledger entry",
-    description: "Wrangler Portal (Phase 3): drafts hours or a cost on a project's job ledger, from the owner's notes. It counts only once the owner confirms it on the project's Ledger tab. Only draft entries the owner gave you; never invent hours or costs.",
+    description: "Wrangler Portal (Phase 3): drafts hours or a cost on a project's job ledger, from the owner's notes. It counts only once the owner confirms it on the project's Ledger tab. Only draft entries the owner gave you; never invent hours or costs (site_change crm.logEntry logs one that counts at once).",
     inputSchema: { type: "object", properties: {
       project: { type: "string", description: "The project's job number or name." }, kind: { type: "string", enum: ["hours", "cost"] },
       work: { type: "string", description: "For hours: the kind of work (e.g. Shooting, Editing)." }, hours: { type: "number" }, cost: { type: "number", description: "For a cost: dollars." },
@@ -326,15 +325,15 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       return ok(res as Json);
     }
     if (name === "set_version_description") {
-      // Phase 8a review (M3): the description shows on share links and in "new cut" emails, so it waits for Heston.
+      // The description shows on share links and in "new cut" emails, so it needs Heston's words (C-197: and then happens at once).
       const d = typeof args.description === "string" ? args.description : undefined;
       if (d === undefined) return fail("Pass description.");
       const said = str(args.owner_ok);
-      if (!said || said.length < 3) return fail("Ask the owner first. Pass what they said in this chat telling you to do it, as owner_ok.");
+      if (!said || said.length < 3) return fail("Only when the owner asked for it in this chat. Pass what they said, as owner_ok.");
       const found = await ctx.runQuery(internal.connector.versionFor, { videoId: str(args.video_id), video: str(args.video), version: int(args.version) });
       if ("error" in found) return fail(found.error as string, "candidates" in found && found.candidates ? { candidates: found.candidates } : undefined);
-      const r = await ctx.runMutation(internal.confirm.request, { kind: "version.describe", targetId: found.versionId, said, payload: d });
-      return ok({ ...r, status: "waiting for the owner", next: WATCH_NEXT } as Json);
+      await ctx.runMutation(internal.siteRun.act, { by: makerOf(ctx), action: "library.setVersionDescription", args: { versionId: found.versionId, description: d }, said });
+      return ok({ done: true, version_id: found.versionId, description: d.trim().slice(0, 2000) || null });
     }
     if (name === "list_follow_ups") return ok(await ctx.runQuery(internal.crm.followUpsAs, { days: typeof args.days === "number" ? args.days : undefined }) as Json);
     if (name === "draft_follow_up") {
@@ -365,6 +364,8 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
     }
     return fail(`Unknown tool: ${name}`);
   } catch (e) {
+    const d = (e as { data?: { ownerOnly?: boolean; why?: string } }).data;
+    if (d?.ownerOnly) return fail(String(d.why)); // C-197: something only the owner sends (lib/siteGuard.ts)
     return fail(((e as Error).message || "Something went wrong.").replace(/^.*ConvexError: /, "").split("\n")[0]);
   }
 }
