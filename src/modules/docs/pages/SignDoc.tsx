@@ -659,7 +659,7 @@ function SigningCard({ data, show }: { data: Data; show: (m: string) => void }) 
       <span className="label">Signing · v{doc.sentVersion}{doc.status === "completed" && doc.completedAt ? ` · done ${day(doc.completedAt)}` : doc.status === "voided" ? " · cancelled" : expired ? " · expired" : doc.expiresAt ? ` · until ${new Date(doc.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</span>
       {doc.status === "voided" && <p className="caption ws-err"><Icon name="alert" size={14} /> Cancelled {doc.voidedAt ? central(doc.voidedAt) : ""}{doc.voidReason ? `: ${doc.voidReason}` : "."} Make a new version to send it again.</p>}
       {expired && <p className="caption ws-err"><Icon name="calendar" size={14} /> The links have expired. Extend them to let signers finish.</p>}
-      {live && doc.linksOnly && <p className="caption secondary">You're sending these links yourself. The portal emails nobody until everyone has signed; then the signed copies go out.</p>}
+      {live && doc.linksOnly && <p className="caption secondary">You're sending these links yourself. The portal emails signers only their code when they open it, then the signed copy once everyone has signed.</p>}
       {data.signings.map((x) => {
         const st = signingStep(x, now, !!doc.linksOnly);
         return (

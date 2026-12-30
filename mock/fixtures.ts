@@ -264,7 +264,7 @@ function signGet(documentId: string, versionNumber?: number) {
     events, chain: { ok: true, count: events.length },
     owner: { email: "heston@wranglerproductions.com", name: signSig?.name ?? null, title: signSig?.title ?? null, adopted: !!signSig },
     problems,
-    signings: signSignings[documentId] ?? [],
+    signings: signSignings[documentId] ?? [], copies: [],
     finalUrl: doc.final ? "/mock/sign-sample.pdf" : null,
   };
 }
@@ -499,8 +499,8 @@ export const store = {
       madeClients = [...madeClients, n]; bump(); return n;
     }
     if (name === "sign:saveLayout") { const v = signVers.find((x) => x._id === args.versionId); Object.assign(v, { signers: args.signers, boxes: args.boxes, signingOrder: args.signingOrder, payment: args.payment ?? undefined, updatedAt: Date.now() }); const d = signDocs.find((x) => x._id === v.documentId); d.title = args.title; d.updatedAt = Date.now(); bump(); return null; }
-    if (name === "sign:send") { const v = signVers.find((x) => x._id === args.versionId); const d = signDocs.find((x) => x._id === v.documentId); const t = Date.now(); Object.assign(d, { status: "sent", sentAt: t, sentVersion: v.number, expiresAt: t + (args.expiresInDays ?? 30) * 86_400_000 }); v.ownerSignedAt = t;
-      signSignings[d._id] = v.signers.filter((x: any) => x.key !== "heston").map((x: any) => ({ key: x.key, name: x.name, email: x.email, order: 1, status: "sent", link: "https://sign.wranglerportal.com/MockToken" + x.key, sentAt: t, lastEmailAt: t, openedAt: null, verifiedAt: null, consentAt: null, signedAt: null, lockedUntil: null })); bump(); return { sent: signSignings[d._id].length, expiresAt: d.expiresAt }; }
+    if (name === "sign:send") { const v = signVers.find((x) => x._id === args.versionId); const d = signDocs.find((x) => x._id === v.documentId); const t = Date.now(); Object.assign(d, { status: "sent", sentAt: t, sentVersion: v.number, expiresAt: t + (args.expiresInDays ?? 30) * 86_400_000, linksOnly: args.linksOnly || undefined }); v.ownerSignedAt = t;
+      signSignings[d._id] = v.signers.filter((x: any) => x.key !== "heston").map((x: any) => ({ key: x.key, name: x.name, email: x.email, order: 1, status: "sent", link: "https://sign.wranglerportal.com/MockToken" + x.key, sentAt: t, lastEmailAt: args.linksOnly ? null : t, openedAt: null, verifiedAt: null, consentAt: null, signedAt: null, lockedUntil: null })); bump(); return { sent: signSignings[d._id].length, expiresAt: d.expiresAt }; }
     if (name === "sign:setHidden") { const d = signDocs.find((x) => x._id === args.documentId); d.hiddenAt = args.hidden ? Date.now() : undefined; bump(); return null; }
     if (name === "sign:approve") { const v = signVers.find((x) => x._id === args.versionId); v.approvedAt = Date.now(); v.lockHash = "1f2e3d4c5b6a79880716253443526170819a2b3c4d5e6f708192a3b4c5d6e7f8"; signDocs.find((x) => x._id === v.documentId).status = "approved"; bump(); return { lockHash: v.lockHash }; }
     if (name === "sign:uploadUrl") return "mock://upload";
