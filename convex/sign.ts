@@ -479,12 +479,14 @@ async function applyOwner(ctx: MutationCtx, versionId: Id<"wsVersions">) {
 // Send the current approved version: Heston's signature goes on, every client signer gets a link (all at once, or
 // the first in line when they sign one after another), and the links work until the expiry date.
 export const send = mutation({
-  args: { versionId: v.id("wsVersions"), expiresInDays: v.optional(v.number()), cc: ccArg },
-  handler: async (ctx, a) => { await requireMe(ctx); return sendCore(ctx, a.versionId, a.expiresInDays, OWNER_KEY, a.cc); },
+  // linksOnly (C-197): "Make links, don't email". The same send, only no email and no Inbox note goes to anyone: the owner
+  // copies each signer's link and sends it themselves. Every signing step after that is the same one, unchanged.
+  args: { versionId: v.id("wsVersions"), expiresInDays: v.optional(v.number()), cc: ccArg, linksOnly: v.optional(v.boolean()) },
+  handler: async (ctx, a) => { await requireMe(ctx); return sendCore(ctx, a.versionId, a.expiresInDays, OWNER_KEY, a.cc, a.linksOnly === true); },
 });
 
 
-async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresInDays: number | undefined, actor: string, ccIn?: Cc) {
+async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresInDays: number | undefined, actor: string, ccIn?: Cc, linksOnly = false) {
   {
     const ver = await ctx.db.get(versionId);
     if (!ver) throw new ConvexError("That version doesn't exist.");
@@ -496,7 +498,8 @@ async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresIn
     const clients = ver.signers.filter((x) => x.key !== OWNER_KEY).sort((a, b) => a.order - b.order);
     if (!clients.length) throw new ConvexError("There's no client signer.");
     const cc = cleanCc(ccIn, [...clients.map((c) => c.email), await ownerEmailOf(ctx)]); // D160
-    await audit(ctx, { kind: "sent", text: `sent ${doc.title} for signing`, where: `Docs › Contracts`, link: `/sign/d/${doc._id}`, businessId: doc.businessId });
+    if (linksOnly && cc.length) throw new ConvexError("Nobody can be copied when you send the links yourself: copy them on your own email.");
+    await audit(ctx, { kind: "sent", text: linksOnly ? `made the signing links for ${doc.title} (nothing was emailed)` : `sent ${doc.title} for signing`, where: `Docs › Contracts`, link: `/sign/d/${doc._id}`, businessId: doc.businessId });
     const first = Math.min(...clients.map((c) => c.order));
     const now = Date.now();
     for (const c of clients) {
@@ -506,14 +509,14 @@ async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresIn
         token: randomToken(18), status: live ? "sent" : "waiting", ...(live ? { sentAt: now } : {}),
       });
       if (live) {
-        await appendEvent(ctx, doc._id, { kind: "sent", actor, versionNumber: ver.number, email: c.email, detail: `Signing link emailed to ${c.name} (${c.email}).` });
-        await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId, kind: "invite" });
+        await appendEvent(ctx, doc._id, { kind: "sent", actor, versionNumber: ver.number, email: c.email, detail: linksOnly ? `Signing link made for ${c.name} (${c.email}). It was not emailed: the owner sends it.` : `Signing link emailed to ${c.name} (${c.email}).` });
+        if (!linksOnly) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId, kind: "invite" });
       }
     }
     const expiresAt = now + days * 86_400_000;
-    await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt, updatedAt: now });
+    await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt, linksOnly: linksOnly || undefined, updatedAt: now });
     await crmDocument(ctx, doc._id, "contract_sent", "contract sent"); // Phase 3: the pipeline card moves on
-    await appendEvent(ctx, doc._id, { kind: "send_settings", actor, versionNumber: ver.number, detail: `${actor === OWNER_KEY ? "" : "Sent by Claude, on the owner's OK in chat. "}Sent version ${ver.number} to ${clients.length} signer${clients.length === 1 ? "" : "s"} (${ver.signingOrder === "any" ? "any order" : "one after another"}); links work until ${new Date(expiresAt).toISOString()}.` });
+    await appendEvent(ctx, doc._id, { kind: "send_settings", actor, versionNumber: ver.number, detail: `${actor === OWNER_KEY ? "" : "Sent by Claude, on the owner's OK in chat. "}${linksOnly ? "Made the links for" : "Sent"} version ${ver.number} ${linksOnly ? "for" : "to"} ${clients.length} signer${clients.length === 1 ? "" : "s"} (${ver.signingOrder === "any" ? "any order" : "one after another"}); links work until ${new Date(expiresAt).toISOString()}.` });
     await copyOnSend(ctx, doc, ver.number, cc, actor); // D160: after the signers' links, so their email names who's copied
     return { sent: clients.length, copied: cc.length, expiresAt };
   }
@@ -599,7 +602,8 @@ async function voidCore(ctx: MutationCtx, documentId: Id<"wsDocuments">, reason:
     for (const x of signings) {
       if (x.status === "signed") continue;
       await ctx.db.patch(x._id, { status: "closed", sessionHash: undefined, sessionExpiresAt: undefined, codeHash: undefined, codeExpiresAt: undefined });
-      if (x.sentAt) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "voided" });
+      // Links the owner sends themselves: only somebody the portal itself emailed hears from it.
+      if (x.sentAt && (!doc.linksOnly || x.lastEmailAt)) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "voided" });
     }
     await copiesOnVoid(ctx, doc); // D160
     await appendEvent(ctx, doc._id, { kind: "voided", actor, versionNumber: doc.sentVersion, detail: `Cancelled${actor === OWNER_KEY ? "" : " by Claude, on the owner's OK in chat"}. Every signing link stopped working.${why ? ` Reason: ${why}` : ""}` });
@@ -623,8 +627,9 @@ export async function resendCore(ctx: MutationCtx, documentId: Id<"wsDocuments">
     const x = signings.find((y) => y.signerKey === signerKey);
     if (!x || x.status !== "sent") throw new ConvexError(x?.status === "signed" ? "They've already signed." : "It isn't their turn yet.");
     if (x.lastEmailAt && Date.now() - x.lastEmailAt < 60_000) throw new ConvexError("An email just went to them. Wait a minute.");
-    await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "reminder" });
-    await appendEvent(ctx, doc._id, { kind: "reminder_sent", actor, versionNumber: doc.sentVersion, email: x.email, detail: `Reminder emailed to ${x.name} (${x.email}).` });
+    const first = !!doc.linksOnly && !x.lastEmailAt; // never emailed by the portal: the invite itself, not a reminder of it
+    await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: first ? "invite" : "reminder" });
+    await appendEvent(ctx, doc._id, { kind: first ? "sent" : "reminder_sent", actor, versionNumber: doc.sentVersion, email: x.email, detail: `${first ? "Signing link" : "Reminder"} emailed to ${x.name} (${x.email}).` });
     return null;
   }
 }

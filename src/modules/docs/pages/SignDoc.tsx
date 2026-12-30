@@ -353,7 +353,7 @@ function Editor({ data }: { data: Data }) {
           </div>
         </Modal>
       )}
-      {sending && <SendDialog data={data} onClose={() => setSending(false)} onSent={(n) => { setSending(false); show(`Sent to ${n} signer${n === 1 ? "" : "s"}. You'll get an email as each one signs.`); }} />}
+      {sending && <SendDialog data={data} onClose={() => setSending(false)} onSent={(n, made) => { setSending(false); show(made ? `${n === 1 ? "The link is" : "The links are"} ready under Signing. Copy ${n === 1 ? "it" : "each one"} into your own email.` : `Sent to ${n} signer${n === 1 ? "" : "s"}. You'll get an email as each one signs.`); }} />}
       {busy === "replace" && <div className="toast" role="status"><Spinner /> Uploading the new PDF…</div>}
       {toast}
     </>
@@ -566,23 +566,24 @@ function HashLine({ label, value }: { label: string; value: string }) {
 
 type SendData = Data;
 
-function SendDialog({ data, onClose, onSent }: { data: SendData; onClose: () => void; onSent: (n: number) => void }) {
+function SendDialog({ data, onClose, onSent }: { data: SendData; onClose: () => void; onSent: (n: number, made: boolean) => void }) {
   const send = useMutation(api.sign.send);
   const [days, setDays] = useState(30);
   const [cc, setCc] = useState<Array<{ email: string; name: string }>>([]); // D160
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"send" | "links" | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const v = data.version;
   const clients = v.signers.filter((s) => s.key !== OWNER_KEY).sort((a, b) => a.order - b.order);
   const ownerSigns = v.signers.some((s) => s.key === OWNER_KEY);
   const until = new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-  const go = async () => {
-    setBusy(true); setErr(null);
+  /** `made` (C-197): the links only, nothing emailed; the owner sends them. */
+  const go = async (made = false) => {
+    setBusy(made ? "links" : "send"); setErr(null);
     try {
       const list = cc.filter((c) => c.email.trim()).map((c) => ({ email: c.email.trim(), ...(c.name.trim() ? { name: c.name.trim() } : {}) }));
-      const r = await send({ versionId: v._id, expiresInDays: days, ...(list.length ? { cc: list } : {}) }); onSent(r.sent);
+      const r = await send({ versionId: v._id, expiresInDays: days, ...(list.length ? { cc: list } : {}), ...(made ? { linksOnly: true } : {}) }); onSent(r.sent, made);
     }
-    catch (e) { setErr(errText(e)); setBusy(false); }
+    catch (e) { setErr(errText(e)); setBusy(null); }
   };
   return (
     <Modal onClose={onClose} label="Send for signature" width={560}>
@@ -611,10 +612,12 @@ function SendDialog({ data, onClose, onSent }: { data: SendData; onClose: () => 
           <span style={{ display: "flex", gap: 8, alignItems: "center" }}><input className="input sm" type="number" min={1} max={90} value={days} onChange={(e) => setDays(Math.max(1, Math.min(90, Number(e.target.value) || 1)))} style={{ width: 80 }} /><span className="caption secondary">days, until {until}</span></span>
         </label>
         <p className="caption secondary">Each signer gets an email from contracts@wranglerportal.com with their own link. They confirm their email with a code, agree to sign electronically, then sign. Replies come to you.</p>
+        <p className="caption secondary">Rather send it yourself? <b>Make links, don't email</b> signs your part and makes the same links, and nobody is emailed. You copy each link into your own email{cc.some((c) => c.email.trim()) ? ", and copy people there" : ""}.</p>
         {err && <p className="caption ws-err"><Icon name="alert" size={14} /> {err}</p>}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
           <button className="btn ghost" onClick={onClose}>Cancel</button>
-          <Button variant="primary" icon="send" loading={busy} onClick={() => void go()}>Sign and send</Button>
+          <Button icon="link" loading={busy === "links"} disabled={!!busy || cc.some((c) => c.email.trim())} onClick={() => void go(true)}>Make links, don't email</Button>
+          <Button variant="primary" icon="send" loading={busy === "send"} disabled={!!busy} onClick={() => void go()}>Sign and send</Button>
         </div>
       </div>
     </Modal>
@@ -622,7 +625,7 @@ function SendDialog({ data, onClose, onSent }: { data: SendData; onClose: () => 
 }
 
 type Tone = "accent" | "success" | "neutral" | "danger";
-function signingStep(x: Data["signings"][number], now: number): { text: string; tone: Tone; at?: number } {
+function signingStep(x: Data["signings"][number], now: number, linksOnly: boolean): { text: string; tone: Tone; at?: number } {
   if (x.status === "signed") return { text: `Signed ${day(x.signedAt!)}`, tone: "success", at: x.signedAt! };
   if (x.status === "closed") return { text: "Link cancelled", tone: "danger" };
   if (x.status === "waiting") return { text: "Waiting for their turn", tone: "neutral" };
@@ -631,6 +634,7 @@ function signingStep(x: Data["signings"][number], now: number): { text: string; 
   if (x.verifiedAt) return { text: "Confirmed their email", tone: "accent" };
   if (x.inPersonAt) return { text: "Signing in person", tone: "accent" };
   if (x.openedAt) return { text: `Opened ${day(x.openedAt)}`, tone: "accent", at: x.openedAt };
+  if (linksOnly && !x.lastEmailAt) return { text: "Link ready to send", tone: "accent", at: x.sentAt ?? undefined };
   const at = x.lastEmailAt ?? x.sentAt ?? now;
   return { text: `Emailed ${day(at)}`, tone: "accent", at };
 }
@@ -655,8 +659,9 @@ function SigningCard({ data, show }: { data: Data; show: (m: string) => void }) 
       <span className="label">Signing · v{doc.sentVersion}{doc.status === "completed" && doc.completedAt ? ` · done ${day(doc.completedAt)}` : doc.status === "voided" ? " · cancelled" : expired ? " · expired" : doc.expiresAt ? ` · until ${new Date(doc.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</span>
       {doc.status === "voided" && <p className="caption ws-err"><Icon name="alert" size={14} /> Cancelled {doc.voidedAt ? central(doc.voidedAt) : ""}{doc.voidReason ? `: ${doc.voidReason}` : "."} Make a new version to send it again.</p>}
       {expired && <p className="caption ws-err"><Icon name="calendar" size={14} /> The links have expired. Extend them to let signers finish.</p>}
+      {live && doc.linksOnly && <p className="caption secondary">You're sending these links yourself. The portal emails nobody until everyone has signed; then the signed copies go out.</p>}
       {data.signings.map((x) => {
-        const st = signingStep(x, now);
+        const st = signingStep(x, now, !!doc.linksOnly);
         return (
           <div key={x.key} className="ws-signing">
             <div className="ws-signerhead"><b>{x.name}</b><span title={st.at ? central(st.at) : undefined}><Chip tone={st.tone}>{st.text}</Chip></span></div>
@@ -664,7 +669,7 @@ function SigningCard({ data, show }: { data: Data; show: (m: string) => void }) 
             {live && x.status === "sent" && (
               <div className="ws-btnrow">
                 <Button size="sm" onClick={() => void copy(x.link)}>Copy link</Button>
-                <Button size="sm" loading={busy === x.key} onClick={() => void run(x.key, () => resend({ documentId: doc._id, signerKey: x.key }), `Reminder sent to ${x.name}.`)}>Send reminder</Button>
+                <Button size="sm" loading={busy === x.key} onClick={() => void run(x.key, () => resend({ documentId: doc._id, signerKey: x.key }), doc.linksOnly && !x.lastEmailAt ? `Emailed to ${x.name}.` : `Reminder sent to ${x.name}.`)}>{doc.linksOnly && !x.lastEmailAt ? "Email it" : "Send reminder"}</Button>
               </div>
             )}
           </div>
@@ -702,7 +707,7 @@ function SigningCard({ data, show }: { data: Data; show: (m: string) => void }) 
         <Modal onClose={() => setVoiding(false)} label="Cancel signing" width={440}>
           <div style={{ display: "grid", gap: 12 }}>
             <h2 className="headline">Cancel {doc.label}?</h2>
-            <p className="caption">Every signing link stops working now, and anyone who got one is emailed that it was cancelled. Signatures already made stay in the trail. You can make a new version and send that.</p>
+            <p className="caption">Every signing link stops working now, and {doc.linksOnly ? "anyone the portal emailed is told it was cancelled (nobody else is)" : "anyone who got one is emailed that it was cancelled"}. Signatures already made stay in the trail. You can make a new version and send that.</p>
             <label className="field"><span className="ws-flabel">Reason (optional, shown in the email)</span><input className="input sm" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Updated the dates" /></label>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button className="btn ghost" onClick={() => setVoiding(false)}>Keep it</button>

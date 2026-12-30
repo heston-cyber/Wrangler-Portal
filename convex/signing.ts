@@ -419,8 +419,8 @@ export const sign = internalMutation({
       const next = Math.min(...waiting.map((x) => x.order));
       for (const x of waiting.filter((w) => w.order === next)) {
         await ctx.db.patch(x._id, { status: "sent", sentAt: now });
-        await appendEvent(ctx, doc._id, { kind: "sent", actor: "system", versionNumber: ver.number, email: x.email, detail: `Signing link emailed to ${x.name} (${x.email}): their turn.` });
-        await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "invite" });
+        await appendEvent(ctx, doc._id, { kind: "sent", actor: "system", versionNumber: ver.number, email: x.email, detail: doc.linksOnly ? `${x.name}'s signing link works now (${x.email}): their turn. It was not emailed: the owner sends it.` : `Signing link emailed to ${x.name} (${x.email}): their turn.` });
+        if (!doc.linksOnly) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "invite" });
       }
     }
     await ctx.db.patch(doc._id, { updatedAt: now });
