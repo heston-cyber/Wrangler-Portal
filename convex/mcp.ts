@@ -152,7 +152,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "draft_ledger_entry", title: "Draft a job ledger entry",
-    description: "Wrangler Portal (Phase 3): drafts hours or a cost on a project's job ledger, from the owner's notes. It counts only once the owner confirms it on the project's Ledger tab. Only draft entries the owner gave you; never invent hours or costs.",
+    description: "Wrangler Portal (Phase 3): drafts hours or a cost on a project's job ledger, from the owner's notes. It counts only once the owner confirms it on the project's Ledger tab. Only draft entries the owner gave you; never invent hours or costs (site_change crm.logEntry logs one that counts at once).",
     inputSchema: { type: "object", properties: {
       project: { type: "string", description: "The project's job number or name." }, kind: { type: "string", enum: ["hours", "cost"] },
       work: { type: "string", description: "For hours: the kind of work (e.g. Shooting, Editing)." }, hours: { type: "number" }, cost: { type: "number", description: "For a cost: dollars." },

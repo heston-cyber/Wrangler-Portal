@@ -168,7 +168,7 @@ describe("Phase 8d · the rest of the site", () => {
     const x = await setup();
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString("base64");
     expect((await x.a("site_upload", { name: "x.png", content_type: "image/png", base64: Buffer.from("not a png").toString("base64") })).text).toMatch(/isn't a PNG/);
-    expect((await x.a("site_upload", { name: "x.svg", content_type: "image/svg+xml", base64: png })).text).toMatch(/photo .* or a PDF only/);
+    expect((await x.a("site_upload", { name: "x.svg", content_type: "image/svg+xml", base64: png })).text).toMatch(/photo .*a PDF or a \.cube LUT only/);
     const up = await x.a("site_upload", { name: "camera.png", content_type: "image/png", base64: png });
     expect(up.error).toBe(false);
     expect(up.data).toMatchObject({ bytes: 12, storageId: expect.any(String) });
