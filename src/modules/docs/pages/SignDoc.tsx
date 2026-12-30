@@ -612,7 +612,7 @@ function SendDialog({ data, onClose, onSent }: { data: SendData; onClose: () => 
           <span style={{ display: "flex", gap: 8, alignItems: "center" }}><input className="input sm" type="number" min={1} max={90} value={days} onChange={(e) => setDays(Math.max(1, Math.min(90, Number(e.target.value) || 1)))} style={{ width: 80 }} /><span className="caption secondary">days, until {until}</span></span>
         </label>
         <p className="caption secondary">Each signer gets an email from contracts@wranglerportal.com with their own link. They confirm their email with a code, agree to sign electronically, then sign. Replies come to you.</p>
-        <p className="caption secondary">Rather send it yourself? <b>Make links, don't email</b> signs your part and makes the same links, and nobody is emailed. You copy each link into your own email{cc.some((c) => c.email.trim()) ? ", and copy people there" : ""}.</p>
+        <p className="caption secondary">Rather send it yourself? <b>Make links, don't email</b> signs your part and makes the same links, and nobody is emailed. You copy each link into your own email. Someone with a portal login also sees it under their documents{cc.some((c) => c.email.trim()) ? ", and copy people there" : ""}.</p>
         {err && <p className="caption ws-err"><Icon name="alert" size={14} /> {err}</p>}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
           <button className="btn ghost" onClick={onClose}>Cancel</button>

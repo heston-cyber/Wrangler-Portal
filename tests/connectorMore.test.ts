@@ -189,15 +189,17 @@ describe("C-197 marketing", () => {
     expect(await why(go("mktPackets.putItem", link(PAY)))).toMatchObject({ ownerOnly: true });
     await change("mktPackets.share", { packetId: id, on: false });
     // One already in it, or inside something it points at: the link isn't turned on.
-    await change("mktPackets.putItem", link(PAY));
+    expect(await why(change("mktPackets.putItem", link(PAY)))).toMatchObject({ ownerOnly: true }); // the owner's own doing, then:
+    await t.run(async (ctx) => { const p = (await ctx.db.get(id as Id<"mktPackets">))!; await ctx.db.patch(p._id, { items: [...p.items, { id: "pay", kind: "link", title: "See it", url: PAY }] }); });
     expect(await why(go("mktPackets.share", { packetId: id, on: true }))).toMatchObject({ ownerOnly: true });
   });
 
   test("CM5.3 an article is Markdown and its pages stay the editor's; a packet holding one with a pay link isn't shared", async () => {
-    const id = await change("mktJournal.create", { title: "Dawn shoot", body: `## Early\n\nWe left at four. ${PAY}` });
+    const id = await change("mktJournal.create", { title: "Dawn shoot", body: "## Early\n\nWe left at four." });
     expect((await read("mktJournal.get", { articleId: id })).body).toContain("## Early");
     const packet = await change("mktPackets.create", { name: "Press" });
-    await t.run(async (ctx) => { await ctx.db.patch(id as Id<"mktArticles">, { status: "published", publishedUrl: "https://north.example/dawn" } as never); await ctx.db.patch(packet as Id<"mktPackets">, { items: [{ id: "i1", kind: "article", ref: id, title: "Dawn shoot" }] } as never); });
+    expect(await why(change("mktJournal.update", { articleId: id, publishedUrl: PAY }))).toMatchObject({ ownerOnly: true });
+    await t.run(async (ctx) => { for (const b of await ctx.db.query("mktArticleBodies").collect()) if (b.articleId === id) await ctx.db.patch(b._id, { body: `We left at four. ${PAY}` } as never); await ctx.db.patch(id as Id<"mktArticles">, { status: "published", publishedUrl: "https://north.example/dawn" } as never); await ctx.db.patch(packet as Id<"mktPackets">, { items: [{ id: "i1", kind: "article", ref: id, title: "Dawn shoot" }] } as never); });
     expect(await why(go("mktPackets.share", { packetId: packet, on: true }))).toMatchObject({ ownerOnly: true });
   });
 

@@ -76,6 +76,7 @@ import { briefingHeadings } from "./wsBriefing";
 import { pageOf } from "./wsBuilder";
 import { portalPeople } from "../projects";
 import type { Questionnaire } from "./questionnaire";
+import { SITE } from "./site";
 import type { QueryCtx } from "../_generated/server";
 import { ask, c, del, get, own, r, theirTask, type Area, type Args, type Entry } from "./siteEntry";
 import { MORE } from "./siteMore";
@@ -242,6 +243,8 @@ const leadFiling = async (ctx: QueryCtx, a: Args) => {
     : `Saving this estimate makes a new company, ${t.name}, for the lead ${String(deal.lead.email ?? "")}, with them as its signer${t.why === "a new company" ? "" : ` (${t.why.replace(/^a new company \((.*)\)$/, "$1").replace(/, so a new company$/, "")})`}.`;
 };
 
+const newEmail = (x: Record<string, any>, a: Args) => typeof a.email === "string" && a.email.trim().toLowerCase() !== String(x.email ?? "").toLowerCase();
+
 const SITE_ACTIONS: Record<string, Entry> = {
   // ---- projects ----
   "library.projectNames": r("projects", library.projectNames, "Every project's name and client (for picking one)"),
@@ -280,6 +283,7 @@ const SITE_ACTIONS: Record<string, Entry> = {
   "projects.setRounds": c("projects", projects.setRounds, "Set how many revision rounds a project includes"),
   "projects.addDeliveryFile": ask("projects", projects.addDeliveryFile, "Add a final file to a project's delivery", "If the project's final files are unlocked, the client's people can download it at once."),
   "projects.setDelivery": ask("projects", projects.setDelivery, "Unlock (or lock) a project's final files for the client", "Unlocking lets the client's people download the final files.", {
+    opens: true,
     shows: async (ctx, a) => {
       const p = await get(ctx, "projects", a.projectId);
       if (!p) return [];
@@ -397,7 +401,14 @@ const SITE_ACTIONS: Record<string, Entry> = {
   "vendors.list": { ...r("crew", vendors.list, "Saved vendors (crew)"), hide: ["address"] },
   "vendors.get": { ...r("crew", vendors.get, "One vendor: roles, rates, gear, bookings (whether a W-9 is on file; never the W-9, the 1099 address or how they're paid)"), hide: ["address"] },
   "vendors.add": c("crew", vendors.add, "Add a vendor (inviting them is an ask)", { askWhen: (a) => (a.invite === true ? "Inviting a vendor emails them." : null) }),
-  "vendors.update": c("crew", vendors.update, "Edit a vendor's details"),
+  "vendors.update": c("crew", vendors.update, "Edit a vendor's details (a new email address is a new login: an ask, and the owner's own once they've joined or have a W-9 or direct deposit on file)", {
+    // C-197 review M2: the address is their login, and a new one drops how they're paid.
+    ownerWhen: async (ctx, a) => {
+      const x = await get(ctx, "vendors", a.vendorId);
+      return x && newEmail(x, a) && (x.joinedAt || x.payout || x.payMethod || x.w9) ? `Only the owner changes the email of a vendor who has joined, or has a W-9 or payment details on file: it's their login, and how they're paid is cleared with it. On the site: ${SITE()}/vendors/${x._id}` : null;
+    },
+    outside: async (ctx, a) => { const x = await get(ctx, "vendors", a.vendorId); return x && newEmail(x, a) ? "A new email address is a new login for this vendor." : null; },
+  }),
   "vendors.archive": c("crew", vendors.archive, "Archive or restore a vendor", { askWhen: (a) => (a.archived === false ? "Restoring a vendor gives them their portal back." : null) }),
   "vendors.invite": ask("crew", vendors.invite, "Invite a vendor to their portal", "The vendor gets an invite to their portal."),
   "bookings.form": r("crew", bookings.form, "What a new booking can use: vendors, roles, rates, projects"),
@@ -789,6 +800,16 @@ export const ACTIONS: Record<string, Entry> = {};
 for (const list of [SITE_ACTIONS, MORE, REST]) for (const [k, e] of Object.entries(list)) {
   if (Object.prototype.hasOwnProperty.call(ACTIONS, k)) throw new Error(`Two connector actions are called ${k}`);
   ACTIONS[k] = e;
+}
+/** C-197 review H1: the only changes that may hold a money link or a paper (Entry.inner), in one place to be read as a whole.
+ *  They stay with the team, or in a draft or a contract, quote or invoice only the owner sends. */
+const INNER = `workNotes.create workNotes.save workNotes.update workNotes.makeTask workNotes.attach meetings.create meetings.save meetings.update meetings.makeTask meetings.attach
+  work.create work.update work.comment work.attach work.saveList lists.addItem lists.updateItem inbox.saveNote mktThreads.create mktThreads.save calendarSync.create calendarSync.update
+  budget.save budget.attach budget.saveAccount budget.saveCategory budgetImport.bringIn budgetImport.saveRule budgetTax.saveTrip budgetTax.setBill
+  crm.addDeal crm.addFollowUp crm.logEntry crm.saveEstimate invoices.saveDraft quotes.save proposals.saveAnswers proposals.saveQuestionnaire proposals.setDeck builder.saveClause builder.updateTemplate`;
+for (const k of INNER.trim().split(/\s+/)) {
+  if (ACTIONS[k]?.mode !== "change") throw new Error(`${k} isn't a change`);
+  ACTIONS[k] = { ...ACTIONS[k], inner: true };
 }
 
 const argsJson = new Map<string, unknown>();

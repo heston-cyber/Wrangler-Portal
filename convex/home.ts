@@ -25,7 +25,7 @@ const MAX_NOTE_GROUPS = 10;
 
 export type Need =
   | { kind: "notes"; at: number; who: string; count: number; videoId: Id<"videos">; video: string; version: number }
-  | { kind: "doc"; at: number; documentId: Id<"wsDocuments">; label: string; title: string; waitingOn: string[]; signerKey: string; sentAt: number; client: string | null; lastEmailAt: number | null }
+  | { kind: "doc"; at: number; documentId: Id<"wsDocuments">; label: string; title: string; waitingOn: string[]; signerKey: string; sentAt: number; client: string | null; lastEmailAt: number | null; made?: boolean }
   | { kind: "draft"; at: number; noteId: Id<"inboxNotes">; title: string; client: string | null }
   | { kind: "request"; at: number; documentId: Id<"wsDocuments">; label: string; title: string; what: "approve" | "send" | "cancel" }
   | { kind: "quote"; at: number; quoteId: Id<"quotes">; number: string; company: string; title: string; what: "accepted" | "declined"; who: string } // Phase 3b
@@ -83,6 +83,7 @@ export const needs = query({
         kind: "doc", at: d.sentAt ?? d.updatedAt, documentId: d._id, label: docLabel(d.number), title: d.title,
         waitingOn: waiting.map((s) => s.name), signerKey: waiting[0].signerKey, sentAt: d.sentAt ?? d.updatedAt,
         client: await docClient(ctx, sig.map((s) => s.email)), lastEmailAt: Math.max(...waiting.map((s) => s.lastEmailAt ?? 0)) || null,
+        ...(d.linksOnly && !waiting[0].lastEmailAt ? { made: true } : {}), // C-197: the owner sends this link; the portal has emailed nobody
       });
     }
 

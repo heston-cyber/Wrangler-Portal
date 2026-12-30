@@ -31,6 +31,11 @@ export type Entry = {
   /** C-197: arguments and answers that hold a page's text (lib/noteBody.ts). Claude writes and reads them as plain text with
    *  Markdown (lib/noteMarkdown.ts); the page's own form goes to the function. */
   page?: string[];
+  /** C-197 review H1: for a change that stays with the team (or in a draft) until something else sends or shares it, which
+   *  reads it then. Every other change is refused a money link or a paper, since people outside can see what it writes. */
+  inner?: boolean;
+  /** It shows someone what's already there (a channel's past messages, a project's final files): that's read too. */
+  opens?: boolean;
   /** What this does beyond what's listed as sent. */
   note?: string;
   /** What goes out, for a try first (site_do with dry_run) and, where an action sends its own emails, for Activity (its

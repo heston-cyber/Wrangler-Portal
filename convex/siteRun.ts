@@ -15,8 +15,8 @@ import { internal } from "./_generated/api";
 import { ACTIONS, argsOf } from "./lib/siteActions";
 import type { Entry } from "./lib/siteEntry";
 import { pagesIn, pagesOut } from "./lib/noteMarkdown";
-import { argsProblem, asUser, moneyIn, ownerOnly, ownerUserOf, recording, scrub, summarize, type Outbound } from "./lib/siteGuard";
-import { MONEY_REFUSED } from "./lib/moneyGuard";
+import { argsProblem, asUser, moneyHandedIn, moneyIn, ownerOnly, ownerUserOf, recording, scrub, summarize, type Outbound } from "./lib/siteGuard";
+import { MONEY_KEPT_OUT, MONEY_REFUSED } from "./lib/moneyGuard";
 import { STEP_ACTIONS, stepFn } from "./lib/siteSteps";
 import { viewerOf } from "./lib/access";
 import { audit } from "./lib/audit";
@@ -52,12 +52,13 @@ async function outsideOf(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, act
   return act.askWhen?.(a) ?? (await act.outside?.(ctx as QueryCtx, a)) ?? null;
 }
 
-const runArgs = { asBusiness: v.optional(v.id("businesses")), action: v.string(), args: v.any() };
+// by: the owner who made the key (their own private things, never another owner's).
+const runArgs = { by: v.optional(v.id("users")), asBusiness: v.optional(v.id("businesses")), action: v.string(), args: v.any() };
 
 /** Signed in as the key's business's owner. The site's own checks must see the owner of THIS business, or nothing runs. */
-async function asOwner<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"businesses"> | "none" | "nowhere" | undefined): Promise<C> {
+async function asOwner<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"businesses"> | "none" | "nowhere" | undefined, by?: Id<"users">): Promise<C> {
   if (!biz || biz === "none" || biz === "nowhere") throw new ConvexError("The connector has no business here.");
-  const as = asUser(ctx, await ownerUserOf(ctx, biz), biz);
+  const as = asUser(ctx, await ownerUserOf(ctx, biz, by), biz);
   const who = await viewerOf(as);
   const scope = await scopeFor(as);
   if (who.kind !== "owner" || who.businessId !== biz || scope.owner !== biz) throw new ConvexError("The connector can't act as this business's owner.");
@@ -65,7 +66,7 @@ async function asOwner<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"busine
 }
 
 /** The action, its arguments checked as Convex would, and a context signed in as the key's business's owner. */
-async function prepare<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"businesses"> | undefined, action: string, args: unknown, fits: (e: Entry) => string | null) {
+async function prepare<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"businesses"> | undefined, by: Id<"users"> | undefined, action: string, args: unknown, fits: (e: Entry) => string | null) {
   const act: Entry | undefined = Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : undefined;
   if (!act) throw new ConvexError(`There's no action called ${action}. site_actions lists them.`);
   if (act.mode === "owner") throw ownerOnly(`Only the owner does this (${act.does}), on the site: ${SITE()}${act.at ?? "/"}`);
@@ -76,13 +77,20 @@ async function prepare<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"busine
   if (problem) throw new ConvexError(`${problem}. site_actions shows ${action}'s arguments.`);
   const no = act.refuse?.(a);
   if (no) throw new ConvexError(no);
-  return { act, a: pagesIn(a, act.page), as: await asOwner(ctx, biz) };
+  return { act, a: pagesIn(a, act.page), as: await asOwner(ctx, biz, by) };
 }
 
 /** Whatever reaches someone is read first: a contract, invoice, quote, proposal or pay link in it, and nothing is done. */
-async function noMoney(ctx: QueryCtx | MutationCtx, a: unknown) {
-  const hit = await moneyIn(ctx, a);
+async function noMoney(ctx: QueryCtx | MutationCtx, e: Entry, a: unknown) {
+  const hit = await moneyIn(ctx, a, e.opens);
   if (hit) throw ownerOnly(MONEY_REFUSED(hit));
+}
+/** Review H1: a change doesn't send, but most of what it writes can be seen outside sooner or later (a client's Home, a
+ *  shared board), and no list of "is it shared now?" checks can be trusted to be whole. So a money link or a paper is
+ *  refused in every change but the ones marked as staying with the team. */
+async function keptOut(ctx: QueryCtx | MutationCtx, e: Entry, a: unknown) {
+  const hit = e.inner || e.mode === "read" ? null : await moneyHandedIn(ctx, a);
+  if (hit) throw ownerOnly(MONEY_KEPT_OUT(hit));
 }
 
 /** What Claude is told: never a secret, a page's text as Markdown, and a link as its address rather than its bare token. */
@@ -99,7 +107,7 @@ const changes = (action: string) => (e: Entry) => (e.mode === "read" ? `${action
 export const read = rawInternalQuery({
   args: runArgs,
   handler: async (ctx, x) => {
-    const { act, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (e) => (e.mode !== "read" || !e.fn.isQuery ? `${x.action} changes things: use site_change or site_do.` : null));
+    const { act, a, as } = await prepare(ctx, x.asBusiness, x.by, x.action, x.args, (e) => (e.mode !== "read" || !e.fn.isQuery ? `${x.action} changes things: use site_change or site_do.` : null));
     return told(act, await act.fn._handler(as, a));
   },
 });
@@ -111,9 +119,10 @@ export const read = rawInternalQuery({
 export const change = rawInternalMutation({
   args: runArgs,
   handler: async (ctx, x) => {
-    const { act, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (e) => changes(x.action)(e) ?? (e.mode !== "change" || !e.fn.isMutation ? `${x.action} reaches someone or deletes something: only when the owner asked for it in this chat, with site_do.` : null));
+    const { act, a, as } = await prepare(ctx, x.asBusiness, x.by, x.action, x.args, (e) => changes(x.action)(e) ?? (e.mode !== "change" || !e.fn.isMutation ? `${x.action} reaches someone or deletes something: only when the owner asked for it in this chat, with site_do.` : null));
     const why = await outsideOf(as, x.asBusiness!, act, a);
     if (why) throw new ConvexError(`${why} Do it only when the owner asked for it in this chat, with site_do and their words.`);
+    await keptOut(as, act, a);
     const seen: Outbound[] = [];
     const result = await act.fn._handler(recording(as as MutationCtx, seen), a);
     // Dec 9: what this action is allowed to make directly (a plain review link) doesn't count; anything else still does.
@@ -139,10 +148,10 @@ const wrote = async (ctx: MutationCtx, businessId: Id<"businesses">, act: Entry,
 export const act = rawInternalMutation({
   args: { ...runArgs, said: v.string(), dry: v.optional(v.boolean()) },
   handler: async (ctx, x) => {
-    const { act: e, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (y) => changes(x.action)(y) ?? (y.fn.isMutation ? null : `${x.action} can't be run this way.`));
+    const { act: e, a, as } = await prepare(ctx, x.asBusiness, x.by, x.action, x.args, (y) => changes(x.action)(y) ?? (y.fn.isMutation ? null : `${x.action} can't be run this way.`));
     if (!x.dry && clip(x.said, 500).length < 3) throw new ConvexError("Pass what the owner said in this chat asking for this, as owner_ok.");
     const why = await outsideOf(as, x.asBusiness!, e, a);
-    if (e.mode === "ask" || why) await noMoney(as, a);
+    if (e.mode === "ask" || why) await noMoney(as, e, a); else await keptOut(as, e, a);
     const more = x.dry && e.shows ? await e.shows(as as QueryCtx, a) : [];
     const seen: Outbound[] = [];
     const result = await e.fn._handler(recording(as as MutationCtx, seen), a);
@@ -160,11 +169,11 @@ export const act = rawInternalMutation({
 export const begin = rawInternalMutation({
   args: { ...runArgs, said: v.optional(v.string()), dry: v.optional(v.boolean()), reading: v.optional(v.boolean()) },
   handler: async (ctx, x) => {
-    const { act: e, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (y) => (x.reading ? (y.mode === "read" ? null : `${x.action} changes things: use site_change or site_do.`) : changes(x.action)(y)) ?? (!y.fn.isAction ? `${x.action} can't be run this way.` : null));
+    const { act: e, a, as } = await prepare(ctx, x.asBusiness, x.by, x.action, x.args, (y) => (x.reading ? (y.mode === "read" ? null : `${x.action} changes things: use site_change or site_do.`) : changes(x.action)(y)) ?? (!y.fn.isAction ? `${x.action} can't be run this way.` : null));
     const why = await outsideOf(as, x.asBusiness!, e, a);
     const direct = (e.mode === "change" || e.mode === "read") && !why;
     if (!direct && !x.dry && clip(x.said ?? "", 500).length < 3) throw new ConvexError(`${why ?? `${x.action} reaches someone or deletes something.`} Do it only when the owner asked for it in this chat, with site_do and their words.`);
-    if (!direct) await noMoney(as, a);
+    if (!direct) await noMoney(as, e, a); else await keptOut(as, e, a);
     const more = e.shows ? await e.shows(as as QueryCtx, a) : [];
     if (x.dry) return { more, note: e.note ?? null, why };
     if (e.mode === "ask") await bump(ctx, "connectorSend", x.asBusiness!);
@@ -173,14 +182,14 @@ export const begin = rawInternalMutation({
   },
 });
 
-const stepArgs = { fn: v.string(), args: v.any() };
+const stepArgs = { fn: v.string(), args: v.any(), by: v.optional(v.id("users")) };
 const NO_STEP = (name: string) => new ConvexError(`That can't be done through the connector (${name}).`);
 export const stepRead = rawInternalQuery({
   args: { ...asBusinessArg, ...stepArgs },
   handler: async (ctx, x) => {
     const f = stepFn(x.fn);
     if (!f?.isQuery) throw NO_STEP(x.fn);
-    return await f._handler(await asOwner(ctx, x.asBusiness), { ...x.args, asBusiness: x.asBusiness });
+    return await f._handler(await asOwner(ctx, x.asBusiness, x.by), { ...x.args, asBusiness: x.asBusiness });
   },
 });
 export const stepWrite = rawInternalMutation({
@@ -188,23 +197,23 @@ export const stepWrite = rawInternalMutation({
   handler: async (ctx, x) => {
     const f = stepFn(x.fn);
     if (!f?.isMutation) throw NO_STEP(x.fn);
-    return await f._handler(recording(await asOwner(ctx, x.asBusiness) as MutationCtx, []), { ...x.args, asBusiness: x.asBusiness });
+    return await f._handler(recording(await asOwner(ctx, x.asBusiness, x.by) as MutationCtx, []), { ...x.args, asBusiness: x.asBusiness });
   },
 });
 /** Who the owner is, for the action's own sign-in. */
-export const ownerId = rawInternalQuery({ args: asBusinessArg, handler: async (ctx, x) => { await asOwner(ctx, x.asBusiness); return await ownerUserOf(ctx, x.asBusiness as Id<"businesses">); } });
+export const ownerId = rawInternalQuery({ args: { ...asBusinessArg, by: v.optional(v.id("users")) }, handler: async (ctx, x) => { await asOwner(ctx, x.asBusiness, x.by); return await ownerUserOf(ctx, x.asBusiness as Id<"businesses">, x.by); } });
 
 /** Runs a site action as the owner, every step of it under the guard. `ctx` is the connector's own, which already carries
  *  the key's business into each call (lib/functions.ts forBusiness). */
-export async function runAction(ctx: ActionCtx, action: string, args: Record<string, unknown>): Promise<unknown> {
+export async function runAction(ctx: ActionCtx, action: string, args: Record<string, unknown>, by?: Id<"users">): Promise<unknown> {
   const e = ACTIONS[action];
-  const userId = await ctx.runQuery(internal.siteRun.ownerId, {});
+  const userId = await ctx.runQuery(internal.siteRun.ownerId, { by });
   const identity = { subject: userId as string, issuer: "wrangler-portal-connector", tokenIdentifier: `wrangler-portal-connector|${userId}` };
   const step = (ref: unknown) => getFunctionName(ref as never);
   const inner: ActionCtx = {
     ...ctx, storage: ctx.storage, auth: { getUserIdentity: async () => identity },
-    runQuery: (async (ref: unknown, a?: unknown) => await ctx.runQuery(internal.siteRun.stepRead, { fn: step(ref), args: a ?? {} })) as ActionCtx["runQuery"],
-    runMutation: (async (ref: unknown, a?: unknown) => await ctx.runMutation(internal.siteRun.stepWrite, { fn: step(ref), args: a ?? {} })) as ActionCtx["runMutation"],
+    runQuery: (async (ref: unknown, a?: unknown) => await ctx.runQuery(internal.siteRun.stepRead, { fn: step(ref), args: a ?? {}, by })) as ActionCtx["runQuery"],
+    runMutation: (async (ref: unknown, a?: unknown) => await ctx.runMutation(internal.siteRun.stepWrite, { fn: step(ref), args: a ?? {}, by })) as ActionCtx["runMutation"],
     runAction: (async (ref: unknown, a?: unknown) => { // only the ones that read from Dropbox or Google and reach nobody
       if (!STEP_ACTIONS.has(step(ref))) throw NO_STEP(step(ref));
       return await ctx.runAction(ref as never, (a ?? {}) as never);

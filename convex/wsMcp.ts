@@ -365,7 +365,7 @@ async function draftTool(ctx: ActionCtx, name: string, args: Json): Promise<Tool
   const storageId = await ctx.runAction(internal.wsRender.renderBuild, { buildId: f.id });
   const r = await toSigningCore(ctx, f.id, storageId, ACTOR);
   const d = (await getDoc(ctx, r.documentId))!;
-  return ok({ ...(shape(d) as object), rebuilt: r.rebuilt, draft_id: f.id, next: "Check boxes and problems, then preview_document and show the owner the link. Approve and send only on their OK." } as Json);
+  return ok({ ...(shape(d) as object), rebuilt: r.rebuilt, draft_id: f.id, next: "Check boxes and problems, then preview_document and show the owner the link. They approve it and send it on its page." } as Json);
 }
 
 // ---------- the tools ----------
@@ -429,7 +429,7 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       ({ signers, boxes } = withHeston(signers, boxes, typeof args.owner_signs === "boolean" ? args.owner_signs : signers.some((s) => s.key === OWNER_KEY) ? undefined : true));
       await save(ctx, d, { signers, boxes, signingOrder: args.signing_order === "sequence" ? "sequence" : "any", payment: paymentFrom(args.payment) ?? null, ...(textPages >= 0 ? { hasTextLayer: textPages > 0 } : {}) });
       d = (await getDoc(ctx, documentId))!;
-      return ok({ ...shape(d), markers_found: found, ...(scanError ? { note: `The markers couldn't be read (${scanError}). Place the boxes with update_document.` } : textPages === 0 ? { note: "This PDF has no text layer, so no markers could be found. Add boxes with update_document." } : {}), next: "Check boxes and problems, then preview_document and show the owner the link. Approve and send only on their OK." });
+      return ok({ ...shape(d), markers_found: found, ...(scanError ? { note: `The markers couldn't be read (${scanError}). Place the boxes with update_document.` } : textPages === 0 ? { note: "This PDF has no text layer, so no markers could be found. Add boxes with update_document." } : {}), next: "Check boxes and problems, then preview_document and show the owner the link. They approve it and send it on its page." });
     }
 
     // Everything else is about one document.

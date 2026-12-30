@@ -35,7 +35,7 @@ const MODULES: Record<string, Record<string, unknown>> = { appDevices, bell, bri
 
 /** Actions an action may start from the connector: each only reads from Dropbox or Google for the business and reaches
  *  nobody. The connector's own call carries the key's business into them. */
-export const STEP_ACTIONS = new Set(["calendarSync:pull", "dropbox:listFolder", "dropbox:temporaryLink", "dropbox:sync", "deliveryMedia:large", "deliveryMedia:fileUrl"]);
+export const STEP_ACTIONS = new Set(["calendarSync:pull", "dropbox:listFolder", "dropbox:temporaryLink", "dropbox:masterLink", "dropbox:sync", "deliveryMedia:large", "deliveryMedia:fileUrl"]);
 
 /** The registered function called "module:name", or null when an action may not step into it from the connector. */
 export function stepFn(name: string): SiteFn | null {

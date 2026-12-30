@@ -4,11 +4,13 @@
 //   MG3 split, nested and hidden links; files that could be a contract
 //   MG4 every job the site schedules is classed: reaches nobody, reaches someone, or money (never through the connector)
 //   MG5 every kind of email the site logs about money is refused by its name
+//   MG6 every business table is classed: read for money links when it's sent or shared, or holding none of its own words
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { moneyLinkIn, moneyLinkInAny, paperIn } from "../convex/lib/moneyGuard";
-import { JOB_KNOWN, MONEY_JOBS, MONEY_MAIL } from "../convex/lib/siteGuard";
+import { HAS_WORDS, JOB_KNOWN, MONEY_JOBS, MONEY_MAIL, NO_WORDS } from "../convex/lib/siteGuard";
+import { BUSINESS_TABLES } from "../convex/lib/tenancy";
 
 const T = "Ab3dEf6hIj9kLm2nOp5q";
 const was = { ...process.env };
@@ -24,6 +26,10 @@ describe("money links", () => {
       `https:\\\\app.wranglerportal.com\\i\\${T}`, `https://app。wranglerportal。com/i/${T}`, `https://ａｐｐ.wranglerportal.com/i/${T}`, "https://app.wranglerportal.com/sign/d/abc", "https://app.wranglerportal.com/payments/invoices/x",
       `<a href="https://app.wranglerportal.com/i/${T}">your bill</a>`, `[your bill](https://app.wranglerportal.com/i/${T})`,
       "https://invoice.stripe.com/i/acct_1/live", "https://buy.stripe.com/abc", "paypal.me/wrangler", "https://www.paypal.com/invoice/p/#X", "https://venmo.com/u/x", "https://cash.app/$x", "https://app.pandadoc.com/d/1", "https://na3.docusign.net/x", "bit.ly/3abc",
+      // The review of Dec 30: the ways round it that a browser takes back to the same page.
+      `https://app.wranglerportal.com/./i/${T}`, `https://app.wranglerportal.com./i/${T}`, `https://app.wranglerportal.com/a/../i/${T}`, `https://app.wranglerportal.com/%2e/i/${T}`, `https://app.wranglerportal.com/\ti/${T}`, `https://app.wranglerportal.com\n/i/${T}`,
+      `./i/${T}`, `../i/${T}`, `[bill](i/${T})`, "https://app.wranglerportal.com/documents", "https://app.wranglerportal.com/docs?tab=to_sign", "https://app.wranglerportal.com/projects/abc?tab=documents",
+      "https://happy-otter-1.convex.site/fl/kg2abc/1798644600000/x/Contract.pdf", "https://happy-otter-1.convex.cloud/api/storage/53fX0", "/fl/kg2abc/1798644600000/x/Contract.pdf", "https://www.dropbox.com/scl/fi/abc/Harbor.pdf?rlkey=x", "https://example.com/files/Invoice-1042.pdf", "https://qrco.de/abc",
     ];
     expect(yes.filter((s) => !moneyLinkIn(s))).toEqual([]);
   });
@@ -36,7 +42,7 @@ describe("money links", () => {
     const no: string[] = [
       "The invoice is on its way and the contract looks good.", "Pay attention to the light at 7.30", `https://app.wranglerportal.com/s/${T}`, "https://app.wranglerportal.com/projects/abc", "https://app.wranglerportal.com/inbox",
       `https://www.instagram.com/p/${T}/`, "https://example.com/i/photo-of-the-day-number-one", "https://otherwise.com/x", "maya@stripe.com", "Email billing@paypal.com about it", "https://vimeo.com/123456789", "1/2 day, 3/4 day", "https://notwise.com",
-      "https://maps.google.com/?q=Tulsa", "https://www.dropbox.com/s/abc/file.mov", "and/or", "https://substripe.computer/x", "",
+      "https://maps.google.com/?q=Tulsa", "https://www.dropbox.com/s/abc/file.mov", "and/or", "https://app.wranglerportal.com/projects/abc?tab=videos", "https://example.com/documents", "https://example.com/brand-guide.pdf", "https://www.dropbox.com/scl/fi/abc/Launch.mp4?rlkey=x", "documents/scans", "https://convex.site.example/x", "https://substripe.computer/x", "",
     ];
     expect(no.filter((s) => moneyLinkIn(s))).toEqual([]);
   });
@@ -49,6 +55,9 @@ describe("money links", () => {
     expect(paperIn({ files: [{ storageId: "k1", name: "Final invoice.pdf" }] })).toBe("Final invoice.pdf");
     expect(paperIn({ fileId: "k1", contentType: "application/pdf" })).toBe("a document");
     expect(paperIn({ files: [{ storageId: "k1", name: "frame.png", type: "image/png" }] })).toBeNull();
+    expect(paperIn({ file: { kind: "dropbox", path: "/Legal/Harbor contract.pdf" } })).toBe("Harbor contract.pdf");
+    expect(paperIn({ paths: ["/a/Film.mp4", "/a/Terms.docx"] })).toBe("Terms.docx");
+    expect(paperIn({ paths: ["/a/Film.mp4", "/a/Photos.zip"] })).toBeNull();
   });
 });
 
@@ -69,5 +78,10 @@ describe("what the site sends on its own", () => {
     for (const k of ["quote", "proposal", "invoice", "invoice_reminder", "receipt", "subscription", "vendor-paid", "footage-offer", "signing", "contract"]) expect(MONEY_MAIL.test(k), k).toBe(true);
     for (const k of ["note", "call-sheet", "invite", "share", "new-version"]) expect(MONEY_MAIL.test(k), k).toBe(false);
     for (const j of ["invoicePay:sendInvoiceEmail", "invoiceReminders:sendReminderEmail", "signing:emailInvite", "vendorPayments:mailPaid", "subscriptions:sendStartedEmail"]) expect(MONEY_JOBS.has(j), j).toBe(true);
+  });
+  test("MG6 every business table is classed, so words or files in a new one can't be shared unread", () => {
+    expect(BUSINESS_TABLES.filter((t) => !HAS_WORDS.has(t) && !NO_WORDS.has(t))).toEqual([]);
+    expect([...HAS_WORDS].filter((t) => NO_WORDS.has(t))).toEqual([]);
+    expect([...HAS_WORDS, ...NO_WORDS].filter((t) => !BUSINESS_TABLES.includes(t))).toEqual([]);
   });
 });

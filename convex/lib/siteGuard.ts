@@ -75,47 +75,132 @@ const REACHING_TABLES: Record<string, string> = {
 
 /** Records whose own words go out when they're sent or shared: read for money links before anything leaves. */
 const WORDS_TABLES = new Set(["notes", "replies", "inboxNotes", "messages", "briefings", "creativeDocs", "wsBuilds", "callSheets", "fileRequests", "briefs", "canvases", "shoots", "vendorBookings", "tasks", "channelMessages", "posts", "postBodies",
+  "deliveryAssets", "deliveryFiles", "shotLists", "shots", "shotSetups", "channels", "channelPins", "deliveryComments", "places", "pictures", "luts", "recipes", "sunViews", "releases", "packLists", "packLines", "mktFlows",
   "mktBlasts", "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "workNotes", "workNoteBodies", "meetings", "meetingBodies", "calendarEvents", "deliveries", "deliveryItems", "brandKits", "versions", "videos", "placeLinks", "links", "listTemplates", "taskTemplates", "todoLists"]);
 /** Where a record keeps its words when they aren't on it. */
 const BODIES: Array<[string, string, string]> = [["posts", "postBodies", "by_post"], ["mktArticles", "mktArticleBodies", "by_article"], ["workNotes", "workNoteBodies", "by_note"], ["meetings", "meetingBodies", "by_meeting"]];
 
+/** Records that hold no words or files of their own that go out with what names them: who and what they are is all that's
+ *  used. Every business table is in one list or the other (tests/moneyGuard.test.ts MG6), so a new one is thought about. */
+export const NO_WORDS = new Set(["invites", "shares", "shareMembers", "shareActivity", "views", "emailPrefs", "projects", "counters", "sheetKeys", "voiceUploads", "opens", "connectorKeys", "portalKeys", "pendingActions", "dropbox", "dropFiles", "transcripts", "waveforms", "clients", "stillFiles",
+  // People, logins, alerts and counts; the team's own boards and comments; what clients and vendors sent in.
+  "clientPeople", "inboxItems", "clientApprovals", "vendors", "canvasPeople", "boards", "boardEvents", "taskComments", "deliveryLinks", "vendorInvoices", "fileUploads", "calendars", "footageStorage", "testimonials", "zoomConnections", "calendarAccounts", "briefingRecipients",
+  "gear", "gearMaintenance", "gearBookings", "callSettings", "calls", "msgThreads", "msgReads", "msgUploads", "teamInvites", "projectTeam", "auditLog", "bellItems", "dataExports", "colleagueRequests", "demoNotices", "downloads", "mktContacts", "mktBlastSends", "mktRuns", "deliveryUploads",
+  "socialAccounts", "postSends", "channelMembers", "channelReads", "pictureFolders", "pictureLinks", "looksGone", "setupTracks",
+  // Contracts, invoices, quotes and proposals themselves, and what the owner's money is made of: nothing here sends one, so what's in one isn't read.
+  "wsDocuments", "wsTemplates", "wsClauses", "wsStyles", "wsProfile", "wsFonts", "wsConnectorKeys", "wsDropbox", "wsSignings", "wsVersions", "wsRequests", "wsOwnerSignatures", "wsCopies",
+  "invoices", "pastInvoices", "plans", "products", "subscriptions", "deals", "estimates", "followUps", "ledgerEntries", "quotes", "proposals", "proposalFiles", "offerRecipients",
+  "moneyAccounts", "moneyEntries", "moneyCategories", "moneyBudgets", "moneyRules", "moneyImports", "moneyBanks", "moneyTrips", "moneySettings"]);
+export const HAS_WORDS = WORDS_TABLES;
+/** What hangs off a record and goes out with it (review H2): a delivery's albums and files, a call sheet's shot list, what's
+ *  pinned and said in a channel someone is added to. [the record, its children, their index, their field, the record's field] */
+const CHILDREN: Array<[string, string, string, string, string?]> = [
+  ["deliveries", "deliveryItems", "by_delivery", "deliveryId"], ["deliveries", "deliveryAssets", "by_delivery", "deliveryId"], ["projects", "deliveryFiles", "by_project", "projectId"],
+  ["callSheets", "shotLists", "by_shoot", "shootId", "shootId"], ["shotLists", "shotSetups", "by_list", "listId"], ["shotLists", "shots", "by_list", "listId"],
+  // Only for someone being let in: a new message isn't stopped by an old one of the owner's.
+  ["channels", "channelPins", "by_channel", "channelId"], ["channels", "channelMessages", "by_channel", "channelId"]];
+/** Records whose own files are shown with them: one that could be a contract stops it. */
+const SHOWS_FILES = new Set(["canvases", "brandKits", "mktPackets", "mktArticles", "mktKits", "deliveryAssets", "deliveryFiles", "posts", "channelMessages", "inboxNotes", "messages"]);
+
+/** What Claude itself is putting into a change: a money link, or a paper it uploaded. (The records it names aren't read:
+ *  what the owner wrote there is theirs.) */
+export async function moneyHandedIn(ctx: QueryCtx | MutationCtx, x: unknown): Promise<string | null> {
+  const link = moneyLinkInAny(x);
+  if (link) return link;
+  const paper = paperIn(x);
+  if (paper) return `a document (${paper}) that could be a contract or an invoice`;
+  const files = new Set<string>();
+  const walk = (y: unknown, depth = 0): void => {
+    if (depth > 12 || y === null || y === undefined) return;
+    if (typeof y === "string") { if (IDISH.test(y)) files.add(y); } else if (typeof y === "object") Object.values(y as object).forEach((z) => walk(z, depth + 1));
+  };
+  walk(x);
+  let n = 0;
+  for (const id of files) if (++n > 2000) return "more files than can be checked for contracts and invoices"; else if (await isPaper(ctx, id)) return A_PAPER;
+  return null;
+}
+const IDISH = /^[A-Za-z0-9_;]{20,64}$/;
+const A_PAPER = "a document (a PDF or office file) that could be a contract or an invoice";
+async function isPaper(ctx: QueryCtx | MutationCtx, id: string): Promise<boolean> {
+  const file = ctx.db.system.normalizeId("_storage", id);
+  const meta = file ? await ctx.db.system.get(file) : null;
+  return !!meta && !!paperIn({ storageId: id, type: meta.contentType ?? "" });
+}
+
 /** Whether anything here, or in the records it names, holds a money link or a document nobody can read from here.
- *  Called before anything the connector does reaches someone. */
-export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown): Promise<string | null> {
+ *  Called before anything the connector does reaches someone. `opens`: it lets someone in to what's already there. */
+export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown, opens = false): Promise<string | null> {
   const direct = moneyLinkInAny(x);
   if (direct) return direct;
   const paper = paperIn(x);
   if (paper) return `a document (${paper}) that could be a contract or an invoice`;
   const mine = (ctx as { actFor?: Id<"businesses"> }).actFor; // another business's record is never looked into (the site function refuses it)
   const seen = new Set<string>(), queue: Array<[string, number]> = [];
+  const add = (id: string, level: number) => { if (!seen.has(id)) { seen.add(id); queue.push([id, level]); } };
   const collect = (y: unknown, level: number, depth = 0): void => {
     if (depth > 8 || y === null || y === undefined) return;
-    if (typeof y === "string") { if (/^[A-Za-z0-9]{20,40}$/.test(y) && !seen.has(y)) { seen.add(y); queue.push([y, level]); } return; }
+    if (typeof y === "string") {
+      // A brand kit is named "kit:…", "client:…" or "business" (review H2).
+      const kit = /^(?:kit|client):([A-Za-z0-9_;]{20,64})$/.exec(y);
+      if (kit) add(y.startsWith("client:") ? y : kit[1]!, level);
+      else if (y === "business" || IDISH.test(y)) add(y, level);
+      return;
+    }
     if (Array.isArray(y)) y.forEach((z) => collect(z, level, depth + 1));
     else if (typeof y === "object") Object.values(y).forEach((z) => collect(z, level, depth + 1));
   };
+  /** One record's own words, and the files it shows. */
+  const own = async (t: string, d: Record<string, unknown>): Promise<string | null> => {
+    const hit = moneyLinkInAny(d);
+    if (hit) return hit;
+    if (!SHOWS_FILES.has(t)) return null;
+    const named = paperIn(d);
+    if (named) return `a document (${named}) that could be a contract or an invoice`;
+    const ids = new Set<string>();
+    const walk = (y: unknown, depth = 0): void => {
+      if (depth > 12 || y === null || y === undefined) return;
+      if (typeof y === "string") { if (IDISH.test(y)) ids.add(y); } else if (typeof y === "object") Object.values(y as object).forEach((z) => walk(z, depth + 1));
+    };
+    walk(d);
+    for (const id of ids) if (await isPaper(ctx, id)) return A_PAPER;
+    return null;
+  };
+  const rowsOf = async (table: string, index: string, field: string, id: unknown) => await (ctx.db.query(table as never) as unknown as { withIndex: (i: string, f: (q: { eq: (k: string, v: unknown) => unknown }) => unknown) => { take: (n: number) => Promise<Array<Record<string, unknown>>> } }).withIndex(index, (q) => q.eq(field, id)).take(MOST);
   collect(x, 0);
-  for (let n = 0; queue.length; n++) {
-    if (n >= 400) return "more records than can be checked for contracts and pay links"; // never waved through unread
+  let looked = 0;
+  while (queue.length) {
+    if (looked++ >= 400) return TOO_MANY; // never waved through unread
     const [id, level] = queue.shift()!;
-    const file = ctx.db.system.normalizeId("_storage", id);
-    if (file) {
-      const meta = await ctx.db.system.get(file);
-      if (meta && paperIn({ storageId: id, type: meta.contentType ?? "" })) return "a document (a PDF or office file) that could be a contract or an invoice";
-      if (meta) continue;
+    if (id === "business" || id.startsWith("client:")) {
+      const cid = id === "business" ? mine : ctx.db.normalizeId("clients", id.slice(7));
+      const k = cid ? (await ctx.db.get(cid as never)) as Record<string, unknown> | null : null;
+      const hit = k && (id === "business" || !mine || k.businessId === mine) ? await own("brandKits", { brandKit: k.brandKit }) : null;
+      if (hit) return hit;
+      continue;
     }
+    if (await isPaper(ctx, id)) return A_PAPER;
     for (const t of BUSINESS_TABLES) {
       const nid = ctx.db.normalizeId(t as never, id);
       if (!nid) continue;
-      if (!WORDS_TABLES.has(t)) break;
+      if (!opens && WHOLE.has(t)) break;
+      const kids = CHILDREN.filter(([of]) => of === t);
+      if (!WORDS_TABLES.has(t) && !kids.length) break;
       const d = (await ctx.db.get(nid)) as Record<string, unknown> | null;
       if (!d || (mine && d.businessId !== mine)) break;
-      const hit = moneyLinkInAny(d);
+      const hit = WORDS_TABLES.has(t) ? await own(t, d) : null;
       if (hit) return hit;
       for (const [of, body, index] of BODIES) if (of === t) {
-        const rows = await (ctx.db.query(body as never) as unknown as { withIndex: (i: string, f: (q: { eq: (k: string, v: unknown) => unknown }) => unknown) => { collect: () => Promise<unknown[]> } }).withIndex(index, (q) => q.eq(index.slice(3) + "Id", nid)).collect();
-        const inBody = moneyLinkInAny(rows);
+        const inBody = moneyLinkInAny(await rowsOf(body, index, index.slice(3) + "Id", nid));
         if (inBody) return inBody;
+      }
+      for (const [, child, index, field, from] of kids) {
+        const rows = from && !d[from] ? [] : await rowsOf(child, index, field, from ? d[from] : nid);
+        if (rows.length >= MOST) return TOO_MANY;
+        for (const row of rows) {
+          const inRow = await own(child, row);
+          if (inRow) return inRow;
+          if (CHILDREN.some(([c]) => c === child)) add(String(row._id), level + 1);
+        }
       }
       // Its page's text, and what a packet or a board points at (each with a page of its own).
       if (level < 2) collect([d.buildId, d.noteId, d.docId, ...(Array.isArray(d.items) ? (d.items as Array<Record<string, unknown> | null>).flatMap((i) => [i?.ref, i?.docId]) : [])], level + 1);
@@ -124,6 +209,10 @@ export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown): Promise<
   }
   return null;
 }
+/** Read only when someone is being shown what's already in them (`opens`): everything else that names one is about itself. */
+const WHOLE = new Set(["channels", "projects"]);
+const MOST = 2000;
+const TOO_MANY = "more records than can be checked for contracts and pay links";
 
 const EMAIL = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 
@@ -188,7 +277,7 @@ async function shootInvitees(ctx: MutationCtx, shootId: string): Promise<string[
 export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
   const note = (what: string, payload: unknown) => seen.push({ what, to: [...peopleIn(payload)] });
   // C-197: what goes out is read for money links first; one that holds any is refused, and the whole run is undone.
-  const check = async (payload: unknown) => { const hit = await moneyIn(ctx, payload); if (hit) throw ownerOnly(MONEY_REFUSED(hit)); };
+  const check = async (payload: unknown, opens = false) => { const hit = await moneyIn(ctx, payload, opens); if (hit) throw ownerOnly(MONEY_REFUSED(hit)); };
   const read = new Set<string>();
   const idsIn = (x: unknown, out: string[] = [], depth = 0): string[] => {
     if (depth > 4 || out.length > 20) return out;
@@ -247,7 +336,7 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
         if (REACHING_TABLES[table] && table !== "guestPasses") {
           // An email blast is one letter to many people: the letter is read once, not once for each of them.
           const letter = table === "mktBlastSends" ? String(doc.blastId) : null;
-          if (!letter || !read.has(letter)) await check(letter ? { blastId: letter } : doc);
+          if (!letter || !read.has(letter)) await check(letter ? { blastId: letter } : doc, table === "channelMembers");
           if (letter) read.add(letter);
         }
         if (REACHING_TABLES[table] && !(table === "guestPasses" && !doc.sentAt)) note(REACHING_TABLES[table], table === "messages" ? {} : doc);
@@ -274,12 +363,18 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
 // ---------------- acting as the business owner ----------------
 
 /**
- * The owner of this business, as a signed-in caller would be: the earliest live owner membership's login (MT1: owner
- * memberships only). Checked afterwards with the site's own viewerOf and scope (siteRun.ts).
+ * The owner of this business, as a signed-in caller would be: the one who made the key (C-197 review: with two owners,
+ * one's key must never open the other's private notes and messages), or for a key with no maker (the self-test's) the
+ * earliest live owner. Checked afterwards with the site's own viewerOf and scope (siteRun.ts).
  */
-export async function ownerUserOf(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">): Promise<Id<"users">> {
+export async function ownerUserOf(ctx: QueryCtx | MutationCtx, biz: Id<"businesses">, by?: Id<"users">): Promise<Id<"users">> {
   const ms = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz)).collect()).filter((m) => m.role === "owner" && !m.revokedAt).sort((a, b) => a.createdAt - b.createdAt);
   const emails = ms.map((m) => m.email.toLowerCase());
+  if (by) {
+    const u = await ctx.db.get(by), e = u?.email?.toLowerCase();
+    if (!u || !e || !emails.includes(e) || u.role === "guest" || u.role === "admin") throw new ConvexError("The owner who made this key doesn't own this business now.");
+    return u._id;
+  }
   for (const e of emails) {
     const u = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", e)).first();
     if (u && u.role !== "guest" && u.role !== "admin") return u._id;
@@ -394,7 +489,7 @@ export function scrub(x: unknown, hide: string[] = [], depth = 0): unknown {
   if (x && typeof x === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, y] of Object.entries(x as Record<string, unknown>)) {
-      if (SECRET_KEY.test(k) || isSsn(k) || hide.includes(k)) out[k] = y === null || y === undefined || y === false || y === "" ? "(none)" : "(on file)";
+      if ((SECRET_KEY.test(k) && !(k === "banks" && Array.isArray(y))) || isSsn(k) || hide.includes(k)) out[k] = y === null || y === undefined || y === false || y === "" ? "(none)" : "(on file)";
       else out[k] = scrub(y, hide, depth + 1);
     }
     return out;

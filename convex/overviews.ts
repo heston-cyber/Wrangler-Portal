@@ -164,7 +164,7 @@ export const docs = query({
         _id: d._id, label: docLabel(d.number), title: d.title, client: await docClient(ctx, sig.map((s) => s.email)), sentAt: d.sentAt ?? d.updatedAt,
         opened: sig.some((s) => !!s.openedAt), signed: sig.filter((s) => s.status === "signed").length, of: sig.length,
         // The Remind button's target: the signer whose turn it is (the same call Home's Remind makes).
-        remind: waiting[0] ? { signerKey: waiting[0].signerKey, name: waiting[0].name } : null,
+        remind: waiting[0] ? { signerKey: waiting[0].signerKey, name: waiting[0].name, ...(d.linksOnly && !waiting[0].lastEmailAt ? { made: true } : {}) } : null,
       });
     }
     const done = all.filter((d) => d.status === "completed").sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));

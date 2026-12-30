@@ -18,11 +18,11 @@ beforeEach(() => { vi.stubEnv("ALLOWED_EMAILS", OWNER); vi.stubEnv("RESEND_API_K
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 async function setup(order: "any" | "sequence" = "any") {
-  const t = convexTest(schema, modules), mails: Mail[] = [];
+  const t = convexTest(schema, modules), mails: Mail[] = [], texts: string[] = [];
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url !== "https://api.resend.com/emails") return new Response("{}", { status: 500 });
-    const b = JSON.parse(String(init?.body)); mails.push({ to: b.to[0], subject: b.subject });
+    const b = JSON.parse(String(init?.body)); mails.push({ to: b.to[0], subject: b.subject }); texts.push(String(b.text ?? b.html));
     return new Response(JSON.stringify({ id: "em" }), { status: 200 });
   });
   const subject = await t.run(async (ctx) => {
@@ -59,7 +59,7 @@ async function setup(order: "any" | "sequence" = "any") {
     return (await call("verify", { token, code })).session as string;
   };
   const adopt = (token: string, session: string, name: string) => call("adopt", { token, session, name, method: "typed", signature: PNG_B64, initials: PNG_B64 });
-  return { t, me, mails, documentId, versionId, get, flush, links, call, tokens, verified, adopt };
+  return { t, me, mails, texts, documentId, versionId, get, flush, links, call, tokens, verified, adopt };
 }
 
 describe("make links, don't email", () => {
@@ -118,6 +118,7 @@ describe("make links, don't email", () => {
     expect(await x.call("sign", { token: client, session: s, agreed: true })).toMatchObject({ ok: true, complete: false });
     await x.flush();
     expect(x.mails.map((m) => m.to)).toEqual([OWNER]); // the owner hears it's signed; the next signer isn't emailed
+    expect(x.texts.at(-1)).toMatch(/Casey Lee can sign now/); // and that the next link is theirs to send
     expect((await x.call("open", { token: client2 })).state).toBe("ready");
     expect((await x.get()).events.some((e) => e.kind === "sent" && /their turn\. It was not emailed/.test(e.detail ?? ""))).toBe(true);
     const c = await x.verified(client2!, "casey@example.com");

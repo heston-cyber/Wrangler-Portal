@@ -182,9 +182,9 @@ export function DocsOverview() {
   const resend = useMutation(api.sign.resend);
   const [toast, show] = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const remind = async (id: Id<"wsDocuments">, key: string, name: string) => {
+  const remind = async (id: Id<"wsDocuments">, key: string, name: string, made?: boolean) => {
     setBusy(id);
-    try { await resend({ documentId: id, signerKey: key }); show(`Reminder sent to ${first(name)}.`); } catch (e) { show(errText(e)); } finally { setBusy(null); }
+    try { await resend({ documentId: id, signerKey: key }); show(made ? `Link emailed to ${first(name)}.` : `Reminder sent to ${first(name)}.`); } catch (e) { show(errText(e)); } finally { setBusy(null); }
   };
   return (
     <>
@@ -211,7 +211,7 @@ export function DocsOverview() {
                       <ListRow className="ilead ovact" lead={{ icon: "sign" }} to={`/sign/d/${d._id}`} title={d.client ? `${d.title} · ${d.client}` : d.title}
                         meta={`Sent ${md(d.sentAt)} · ${d.opened ? "opened" : "not opened"}${d.opened && d.of > 1 ? ` · ${d.signed} of ${d.of} signed` : ""}`}
                         chip={<StatusChip tone="warning">{d.opened ? "Waiting" : "Not opened"}</StatusChip>}
-                        action={d.remind ? <Button size="sm" loading={busy === d._id} onClick={() => void remind(d._id, d.remind!.signerKey, d.remind!.name)}>Remind</Button> : undefined} />
+                        action={d.remind ? <Button size="sm" loading={busy === d._id} onClick={() => void remind(d._id, d.remind!.signerKey, d.remind!.name, d.remind!.made)}>{d.remind.made ? "Email it" : "Remind"}</Button> : undefined} />
                     </Line>
                   ))}
               </Card>

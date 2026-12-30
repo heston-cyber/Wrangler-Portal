@@ -18,7 +18,7 @@ import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { sha256Hex } from "./lib/hash";
-import { fail, ok, servePost, serveOther, type Json, type McpConfig, type Tool, type ToolResult } from "./lib/mcpServer";
+import { fail, ok, makerOf, servePost, serveOther, type Json, type McpConfig, type Tool, type ToolResult } from "./lib/mcpServer";
 import { KEY_PREFIX } from "./portalKeys";
 import { INSTRUCTIONS as REVIEW_INSTRUCTIONS, TOOLS as REVIEW_TOOLS, callTool as reviewCall } from "./mcp";
 import { INSTRUCTIONS as SIGN_INSTRUCTIONS, TOOLS as SIGN_TOOLS, callTool as signCall } from "./wsMcp";
@@ -26,7 +26,7 @@ import { ConvexError } from "convex/values";
 import { ACTIONS, argsOf } from "./lib/siteActions";
 import { AREAS, type Area } from "./lib/siteEntry";
 import { toSchema, type Outbound } from "./lib/siteGuard";
-import { MONEY_REFUSED, moneyLinkInAny } from "./lib/moneyGuard";
+import { MONEY_KEPT_OUT, MONEY_REFUSED, moneyLinkInAny } from "./lib/moneyGuard";
 import { runAction } from "./siteRun";
 import { SITE } from "./lib/site";
 import { pageFromMarkdown } from "./lib/wsPageMd";
@@ -93,7 +93,7 @@ const SIGN_NAMES = new Set(SIGN_TOOLS.map((t) => t.name));
 /** Reads change nothing and aren't logged: only a tool that declares itself read-only (review L5: never by its name). */
 const isRead = (name: string) => TOOLS.find((t) => t.name === name)?.annotations?.readOnlyHint === true;
 /** Tools whose words other people read at once: never with a contract or pay link in them. */
-const SPEAKS = new Set(["reply_to_note"]);
+const SPEAKS = new Set(["reply_to_note", "register_video", "add_to_register", "rename_video", "set_version_description"]);
 
 const str = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : undefined);
 const errText = (e: unknown) => (dataOf(e)?.ownerOnly ? String(dataOf(e)!.why) : (e as Error)?.message || String(e)).replace(/^.*ConvexError: /, "").replace(/^Uncaught Error: /, "").split("\n")[0].slice(0, 400);
@@ -109,7 +109,7 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       if (!id) return fail("Pass note_id.");
       return await siteCall(ctx, "site_do", { action: "inbox.sendNote", args: { noteId: id }, owner_ok: args.owner_ok });
     }
-    if (SPEAKS.has(name)) { const hit = moneyLinkInAny(args); if (hit) return fail(MONEY_REFUSED(hit)); }
+    if (SPEAKS.has(name)) { const hit = moneyLinkInAny(args); if (hit) return fail(name === "reply_to_note" ? MONEY_REFUSED(hit) : MONEY_KEPT_OUT(hit)); }
     if (name === "site_actions") return siteActions(args);
     if (name === "site_upload") {
       // 8d: a fresh file, owned by nothing until a site function takes it (its own check binds it to this business).
@@ -186,17 +186,17 @@ async function siteCall(ctx: ActionCtx, name: string, args: Json): Promise<ToolR
   if (!e) return fail(`There's no action called ${action}. site_actions lists them.`);
   const a = args.args ?? {};
   if (typeof a !== "object" || Array.isArray(a)) return fail("args should be an object.");
-  const run = { action, args: a };
+  const by = makerOf(ctx), run = { action, args: a, ...(by ? { by } : {}) };
   if (name === "site_read" && e.mode === "read" && e.fn.isAction) { // it asks Dropbox or a map: in steps, as below
     await ctx.runMutation(internal.siteRun.begin, { ...run, reading: true });
-    return ok({ result: clipped(await runAction(ctx, action, a as Json)) });
+    return ok({ result: clipped(await inSteps(ctx, action, a as Json)) });
   }
   if (name === "site_read") return ok({ result: clipped(await ctx.runQuery(internal.siteRun.read, run)) });
   // C-197: a site function that talks to Stripe or sends its own emails runs in steps, each under the same guard.
   const steps = !!e.fn.isAction && e.mode !== "owner";
   if (name === "site_change") {
     try {
-      if (steps) { await ctx.runMutation(internal.siteRun.begin, run); return ok({ done: action, result: clipped(await runAction(ctx, action, a as Json)) }); }
+      if (steps) { await ctx.runMutation(internal.siteRun.begin, run); return ok({ done: action, result: clipped(await inSteps(ctx, action, a as Json)) }); }
       return ok({ done: action, result: clipped(await ctx.runMutation(internal.siteRun.change, run)) });
     } catch (err) {
       const d = dataOf(err);
@@ -211,7 +211,7 @@ async function siteCall(ctx: ActionCtx, name: string, args: Json): Promise<ToolR
   if (steps) {
     const b = await ctx.runMutation(internal.siteRun.begin, { ...run, ...(said ? { said } : {}), dry }) as { more: Array<{ label: string; value: string }>; note: string | null; why: string | null };
     if (dry) return ok({ tried: action, nothing_happened: true, what_goes_out: b.more, ...(b.note ? { also: b.note } : {}), ...(b.why ? { why_it_needs_their_words: b.why } : {}) });
-    return ok({ done: action, what_went_out: b.more.filter((l) => l.label === "Sends"), result: clipped(await runAction(ctx, action, a as Json)) });
+    return ok({ done: action, what_went_out: b.more.filter((l) => l.label === "Sends"), result: clipped(await inSteps(ctx, action, a as Json)) });
   }
   try {
     const r = await ctx.runMutation(internal.siteRun.act, { ...run, said: said ?? "", dry }) as { result: unknown; outbound: Outbound[] };
@@ -220,6 +220,15 @@ async function siteCall(ctx: ActionCtx, name: string, args: Json): Promise<ToolR
     const d = dataOf(err);
     if (!d?.tried) throw err;
     return ok({ tried: action, nothing_happened: true, would_reach: d.outbound as Json[], what_goes_out: d.more as Json[], ...(d.note ? { also: d.note } : {}), ...(d.why ? { why_it_needs_their_words: d.why } : {}) });
+  }
+}
+
+/** An action in steps. Its line in Activity says so if it stops partway (what was done by then stands). */
+async function inSteps(ctx: ActionCtx, action: string, a: Json): Promise<unknown> {
+  try { return await runAction(ctx, action, a, makerOf(ctx)); }
+  catch (e) {
+    if (ACTIONS[action].mode !== "read") try { await ctx.runMutation(internal.auditLog.log, { kind: "claude", text: `didn't finish: ${ACTIONS[action].does.slice(0, 80)}`, where: "Claude connector", by: { name: "Claude", role: "Connector" } }); } catch { /* as in logChange */ }
+    throw e;
   }
 }
 

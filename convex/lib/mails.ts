@@ -147,10 +147,11 @@ export function signerCodeMail(b: MailBrand, d: { code: string; title: string; l
 }
 
 // ---------- 10 · 11 · 12: the owner hears about signing ----------
-export function ownerSignedMail(b: MailBrand, d: { signer: string; title: string; label: string; left: string[]; link: string }): Mail {
+export function ownerSignedMail(b: MailBrand, d: { signer: string; title: string; label: string; left: string[]; link: string; yours?: string[] }): Mail {
   return mk(b, "contracts", `${d.signer} signed ${d.label}`, [
     { t: "p", text: `${d.signer} signed "${d.title}" (${d.label}).` },
     ...(d.left.length ? [{ t: "p", text: `Still to sign: ${d.left.join(", ")}.`, tone: "muted" } as Block] : []),
+    ...(d.yours?.length ? [{ t: "p", text: `You're sending these links yourself: ${d.yours.join(" and ")} can sign now. Copy the link from the document's page and send it.` } as Block] : []),
     { t: "button", label: "Open it", href: d.link }, { t: "link", href: d.link },
   ], []);
 }

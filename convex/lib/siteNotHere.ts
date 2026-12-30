@@ -119,7 +119,7 @@ export const NOT_HERE: Record<string, string> = Object.fromEntries([
   ...all(TOOL("get_notes"), "notes", "forVersion"), ...all(TOOL("add_note"), "notes", "create"), ...all(TOOL("move_note"), "notes", "editRange"), ...all(TOOL("mark_notes"), "notes", "setStatus"), ...all(TOOL("reply_to_note"), "notes", "reply"),
   ...all(TOOL("get_transcript"), "transcripts", "forVersion"),
   ...all(TOOL("next_render_name"), "register", "nextName"), ...all(TOOL("register_video"), "register", "newVideo"), ...all(TOOL("add_to_register"), "register", "addToRegister"), ...all(SAME("library.renameVideo"), "register", "setShortTitle"),
-  ...all(TOOL("list_documents"), "sign", "list"), ...all(TOOL("get_document"), "sign", "get ownerSignature"), ...all(TOOL("create_document"), "sign", "create"), ...all(TOOL("update_document"), "sign", "saveLayout replaceFile"), ...all(TOOL("preview_document"), "sign", "preview"),
+  ...all(TOOL("list_documents"), "sign", "list"), ...all(TOOL("get_document"), "sign", "get ownerSignature"), ...all(TOOL("create_document"), "sign", "create"), ...all(TOOL("update_document"), "sign", "saveLayout"), ...all("A draft's PDF is swapped on its page; here, create_document makes a new one from the new PDF", "sign", "replaceFile"), ...all(TOOL("preview_document"), "sign", "preview"),
   ...all(TOOL("get_audit_trail"), "signDone", "downloadAudit"),
   ...all(TOOL("list_drafts"), "builder", "listBuilds"), ...all(TOOL("get_draft"), "builder", "getBuild"), ...all(TOOL("create_draft"), "builder", "createBuild"), ...all(TOOL("update_draft"), "builder", "saveBuild"),
   ...all(TOOL("list_templates"), "builder", "listTemplates"), ...all(TOOL("save_draft_as_template"), "builder", "saveAsTemplate"), ...all(TOOL("import_pdf"), "builder", "importPdf"),

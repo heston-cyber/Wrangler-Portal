@@ -300,7 +300,7 @@ export const revise = mutation({
       documentId, number, fileId: cur.fileId, fileName: cur.fileName, fileSha256: cur.fileSha256, fileBytes: cur.fileBytes, pages: cur.pages,
       hasTextLayer: cur.hasTextLayer, signers: cur.signers, boxes: cur.boxes, signingOrder: cur.signingOrder, payment: cur.payment, createdAt: now, updatedAt: now,
     });
-    await ctx.db.patch(documentId, { status: "draft", currentVersion: number, updatedAt: now, sentAt: undefined, sentVersion: undefined, expiresAt: undefined, voidedAt: undefined, voidReason: undefined });
+    await ctx.db.patch(documentId, { status: "draft", currentVersion: number, updatedAt: now, sentAt: undefined, sentVersion: undefined, expiresAt: undefined, voidedAt: undefined, voidReason: undefined, linksOnly: undefined });
     await appendEvent(ctx, documentId, { kind: "new_version", actor: actorOf(ctx), versionNumber: number, detail: `Version ${number} started from version ${cur.number} (same file). Version ${cur.number} stays as it was.` });
     return { versionNumber: number };
   },
@@ -576,7 +576,7 @@ export async function sendInPersonCore(ctx: MutationCtx, versionId: Id<"wsVersio
   // and the certificate says so.
   await ctx.db.patch(signingId, { sessionHash: await sha256Hex(`${token}:${session}`), sessionExpiresAt: now + 30 * 60_000, inPerson: { at: now, by: how.by, device: how.device, ...(how.place ? { place: how.place } : {}) } });
   await appendEvent(ctx, doc._id, { kind: "in_person", actor: OWNER_KEY, versionNumber: ver.number, email: c.email, detail: `Signing in person on ${how.device}${where}: ${how.by} confirmed in person that ${c.name} is the one signing. Their email was not confirmed with a code; a signed copy goes to ${c.email}.` });
-  await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt: now + 86_400_000, updatedAt: now });
+  await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt: now + 86_400_000, linksOnly: undefined, updatedAt: now });
   return { token, session };
 }
 
