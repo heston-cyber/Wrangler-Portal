@@ -32,7 +32,7 @@ export function PortalConnectorPanel({ show }: { show: (m: string) => void }) {
     <>
       <div className="wp-setsub" id="portal">
         <span className="eyebrow">Wrangler Portal</span>
-        <p>Run the whole portal from Claude. It makes changes directly; anything sent to someone, or deleted, waits for you to press Confirm here.</p>
+        <p>Run the whole portal from Claude. It does what you ask for in the chat, right away. Contracts, invoices, quotes, proposals and anything about paying it only prepares: you send those yourself.</p>
       </div>
       <div className="panel">
         <div className="prow">

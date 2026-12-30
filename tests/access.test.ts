@@ -106,7 +106,6 @@ const OPEN: Record<string, string> = {
   "macDownload.state": "Dec 22: whether WP for Mac is open for downloads, and the caller's own answer; nobody else's email or place on the list (macDownload.test.ts)",
   "myApps.mine": "Dec 23: which of WP's own apps the caller's own login has; null for anyone signed out (myApps.test.ts)",
   "macDownload.invited": "Dec 22: the emailed download link: answers only for that invite's own long random token (its hash is stored), with the invited email and whether it has a login; opens nothing by itself (macDownload.test.ts)",
-  "confirm.waiting": "Phase 8a: the owner's waiting connector requests; an empty list for anyone else (the Dashboard asks for everyone), tested in portalMcp.test.ts",
   "siteWatch.summary": "Phase 5c: open and urgent counts for the portal's admins (ALLOWED_EMAILS); null for anyone else, tested in siteWatch.test.ts",
   // Phase 5b step 4 (D127): a call-sheet guest's link (/guest/<token>, email 41), signed out.
   "guests.intro": "a guest's link: answers only for that pass's own long random token, with the sheet's title, day, the guest's first name and a masked email; tested in callSheetGuests.test.ts",
@@ -553,8 +552,6 @@ const TEAM: Record<"producer" | "editor" | "bookkeeper", Record<string, string>>
     "sign.replaceFile": DOCS,
     "sign.setHidden": DOCS,
     "sign.preview": DOCS,
-    "sign.requestsFor": DOCS,
-    "sign.pendingRequests": DOCS,
     "signDone.retry": DOCS,
     "signDone.downloadAudit": DOCS,
     "team.projectPeople": PROJECTS,

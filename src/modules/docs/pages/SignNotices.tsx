@@ -5,7 +5,6 @@ import { api } from "../../../../convex/_generated/api";
 import { Icon } from "../../../ui/Icon";
 import { Button, ButtonLink } from "../../../ui/wp";
 import { errText } from "./common";
-import { ClaudeRequestNotices } from "./ClaudeRequests";
 
 export function SignNotices() {
   const sig = useQuery(api.sign.ownerSignature);
@@ -24,7 +23,6 @@ export function SignNotices() {
   const onConnect = async () => { setConnecting(true); try { location.href = await connect({}); } catch (e) { setNote(errText(e)); setConnecting(false); } };
   return (
     <>
-      <ClaudeRequestNotices />
       {sig && !sig.adopted && (
         <div className="wp-notice glass" role="status"><Icon name="sign" size={20} /><span className="txt"><b>Adopt your signature first.</b> It goes on every document you send.</span><ButtonLink size="sm" to="/sign/signature">Set it up</ButtonLink></div>
       )}

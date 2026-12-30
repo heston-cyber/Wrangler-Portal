@@ -160,9 +160,9 @@ export const get = query({
 });
 
 /** WP Notes (M1): the note a task was made from, only for someone who may open that note. Anyone else (a teammate without
- *  Notes, a private note that isn't theirs, the Claude connector) isn't told there is one. */
+ *  Notes, a private note that isn't theirs) isn't told there is one. */
 async function noteOf(ctx: Ctx, t: Doc<"tasks">) {
-  if (!t.noteId || (ctx as unknown as { viaClaude?: boolean }).viaClaude) return null;
+  if (!t.noteId) return null;
   let me;
   try { me = await requireAll(ctx, "notes"); } catch { return null; }
   const n = await ctx.db.get(t.noteId);
@@ -171,7 +171,7 @@ async function noteOf(ctx: Ctx, t: Doc<"tasks">) {
 
 /** WP Meetings (M2): the same for the meeting a task was made from. */
 async function meetingOf(ctx: Ctx, t: Doc<"tasks">) {
-  if (!t.meetingId || (ctx as unknown as { viaClaude?: boolean }).viaClaude) return null;
+  if (!t.meetingId) return null;
   let me;
   try { me = await requireAll(ctx, "meetings"); } catch { return null; }
   const m = await ctx.db.get(t.meetingId);

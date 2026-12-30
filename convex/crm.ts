@@ -345,7 +345,7 @@ export const getEstimate = query({
  *  - Otherwise a new company. It never shares a name with an existing one: several parts of the site pick a company by
  *    name, so a same-named company would let a stranger who typed a client's name reach that client. A clash gets
  *    "(website lead)" on the end; Heston renames it, or adds the person to the real company himself.
- *  The connector's Confirm page (lib/siteActions leadFiling) reads the same answer. */
+ *  The connector's check before it files one (lib/siteActions leadFiling) reads the same answer. */
 export async function leadTarget(ctx: QueryCtx | MutationCtx, lead: { email: string; company?: string | null; name: string }, businessId?: Id<"businesses"> | null):
   Promise<{ clientId: Id<"clients"> | null; newName: string | null; name: string; why: string }> {
   const email = lead.email.trim().toLowerCase();

@@ -52,3 +52,9 @@ description = "Stand-in unsubscribe key that a person's data copy must leave out
 condition = "AND"
 paths = ['''^tests/yourData\.test\.ts$''']
 regexes = ['''^UNSUBSCRIBEKEYSECRET42$''']
+
+[[allowlists]]
+description = "Stand-in link token in the connector's tests (C-197): a made-up address Claude must refuse to send"
+condition = "AND"
+paths = ['''^tests/portalMcp\.test\.ts$''']
+regexes = ['''^Ab3dEf6hIj9kLm2nOp5q$''']

@@ -2859,9 +2859,7 @@
     "who": "invited"
    }
   ],
-  "sign.pendingRequests": [],
   "approvals.forVideo": [],
-  "sign.requestsFor": [],
   "builder.getBuild#000000000000000000010107wsBuilds": {
    "_creationTime": 1793289600000.1045,
    "_id": "000000000000000000010107wsBuilds",
@@ -23794,7 +23792,6 @@
   },
   "dropbox.flagged": [],
   "shares.list": [],
-  "sign.pendingRequests": [],
   "builder.getProfile": {
    "address": "Oklahoma City, OK",
    "contact": "Heston Hill",

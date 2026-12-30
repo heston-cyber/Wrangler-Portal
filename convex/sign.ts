@@ -68,6 +68,9 @@ function withOwner(signers: LayoutSigner[], sig: Doc<"wsOwnerSignatures"> | null
   return signers.map((s) => s.key === OWNER_KEY ? { key: OWNER_KEY, name: sig?.name ?? "The owner", email: ownerEmail, title: sig?.title ?? undefined, order: s.order } : { ...s, name: cleanLine(s.name), email: s.email.trim().toLowerCase(), title: cleanLine(s.title) || undefined });
 }
 
+/** Who the trail says did it: the owner, or Claude when the owner's connector did (C-197). */
+const actorOf = (ctx: MutationCtx) => ((ctx as { viaClaude?: boolean }).viaClaude ? "claude" : OWNER_KEY);
+
 // ---------- reading ----------
 
 export const list = query({
@@ -277,7 +280,6 @@ async function approveCore(ctx: MutationCtx, versionId: Id<"wsVersions">, actor:
     const now = Date.now();
     await ctx.db.patch(ver._id, { approvedAt: now, lockHash, updatedAt: now });
     await ctx.db.patch(doc._id, { status: "approved", updatedAt: now });
-    await closeRequests(ctx, doc._id, ["approve"]);
     await appendEvent(ctx, doc._id, { kind: "approved", actor, versionNumber: ver.number, detail: `Version ${ver.number} approved and locked${actor === OWNER_KEY ? "" : " by Claude, on the owner's OK in chat"}. Lock hash ${lockHash}. ${ver.boxes.length} boxes, ${ver.signers.length} signers.` });
     return { lockHash };
   }
@@ -298,8 +300,8 @@ export const revise = mutation({
       documentId, number, fileId: cur.fileId, fileName: cur.fileName, fileSha256: cur.fileSha256, fileBytes: cur.fileBytes, pages: cur.pages,
       hasTextLayer: cur.hasTextLayer, signers: cur.signers, boxes: cur.boxes, signingOrder: cur.signingOrder, payment: cur.payment, createdAt: now, updatedAt: now,
     });
-    await ctx.db.patch(documentId, { status: "draft", currentVersion: number, updatedAt: now, sentAt: undefined, sentVersion: undefined, expiresAt: undefined, voidedAt: undefined, voidReason: undefined });
-    await appendEvent(ctx, documentId, { kind: "new_version", actor: OWNER_KEY, versionNumber: number, detail: `Version ${number} started from version ${cur.number} (same file). Version ${cur.number} stays as it was.` });
+    await ctx.db.patch(documentId, { status: "draft", currentVersion: number, updatedAt: now, sentAt: undefined, sentVersion: undefined, expiresAt: undefined, voidedAt: undefined, voidReason: undefined, linksOnly: undefined });
+    await appendEvent(ctx, documentId, { kind: "new_version", actor: actorOf(ctx), versionNumber: number, detail: `Version ${number} started from version ${cur.number} (same file). Version ${cur.number} stays as it was.` });
     return { versionNumber: number };
   },
 });
@@ -377,7 +379,7 @@ export const setHidden = mutation({
     if (!doc) throw new ConvexError("That document doesn't exist.");
     if (!!doc.hiddenAt === hidden) return null;
     await ctx.db.patch(documentId, { hiddenAt: hidden ? Date.now() : undefined });
-    await appendEvent(ctx, documentId, { kind: hidden ? "hidden_from_list" : "shown_in_list", actor: OWNER_KEY, versionNumber: doc.currentVersion, detail: hidden ? "Removed from the Docs list. The document and its record are kept." : "Put back in the Docs list." });
+    await appendEvent(ctx, documentId, { kind: hidden ? "hidden_from_list" : "shown_in_list", actor: actorOf(ctx), versionNumber: doc.currentVersion, detail: hidden ? "Removed from the Docs list. The document and its record are kept." : "Put back in the Docs list." });
     return null;
   },
 });
@@ -480,12 +482,14 @@ async function applyOwner(ctx: MutationCtx, versionId: Id<"wsVersions">) {
 // Send the current approved version: Heston's signature goes on, every client signer gets a link (all at once, or
 // the first in line when they sign one after another), and the links work until the expiry date.
 export const send = mutation({
-  args: { versionId: v.id("wsVersions"), expiresInDays: v.optional(v.number()), cc: ccArg },
-  handler: async (ctx, a) => { await requireMe(ctx); return sendCore(ctx, a.versionId, a.expiresInDays, OWNER_KEY, a.cc); },
+  // linksOnly (C-197): "Make links, don't email". The same send, only no email and no Inbox note goes to anyone: the owner
+  // copies each signer's link and sends it themselves. Every signing step after that is the same one, unchanged.
+  args: { versionId: v.id("wsVersions"), expiresInDays: v.optional(v.number()), cc: ccArg, linksOnly: v.optional(v.boolean()) },
+  handler: async (ctx, a) => { await requireMe(ctx); return sendCore(ctx, a.versionId, a.expiresInDays, OWNER_KEY, a.cc, a.linksOnly === true); },
 });
 
 
-async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresInDays: number | undefined, actor: string, ccIn?: Cc) {
+async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresInDays: number | undefined, actor: string, ccIn?: Cc, linksOnly = false) {
   {
     const ver = await ctx.db.get(versionId);
     if (!ver) throw new ConvexError("That version doesn't exist.");
@@ -497,7 +501,8 @@ async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresIn
     const clients = ver.signers.filter((x) => x.key !== OWNER_KEY).sort((a, b) => a.order - b.order);
     if (!clients.length) throw new ConvexError("There's no client signer.");
     const cc = cleanCc(ccIn, [...clients.map((c) => c.email), await ownerEmailOf(ctx)]); // D160
-    await audit(ctx, { kind: "sent", text: `sent ${doc.title} for signing`, where: `Docs › Contracts`, link: `/sign/d/${doc._id}`, businessId: doc.businessId });
+    if (linksOnly && cc.length) throw new ConvexError("Nobody can be copied when you send the links yourself: copy them on your own email.");
+    await audit(ctx, { kind: "sent", text: linksOnly ? `made the signing links for ${doc.title} (nothing was emailed)` : `sent ${doc.title} for signing`, where: `Docs › Contracts`, link: `/sign/d/${doc._id}`, businessId: doc.businessId });
     const first = Math.min(...clients.map((c) => c.order));
     const now = Date.now();
     for (const c of clients) {
@@ -507,16 +512,15 @@ async function sendCore(ctx: MutationCtx, versionId: Id<"wsVersions">, expiresIn
         token: randomToken(18), status: live ? "sent" : "waiting", ...(live ? { sentAt: now } : {}),
       });
       if (live) {
-        await appendEvent(ctx, doc._id, { kind: "sent", actor, versionNumber: ver.number, email: c.email, detail: `Signing link emailed to ${c.name} (${c.email}).` });
-        await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId, kind: "invite" });
+        await appendEvent(ctx, doc._id, { kind: "sent", actor, versionNumber: ver.number, email: c.email, detail: linksOnly ? `Signing link made for ${c.name} (${c.email}). It was not emailed: the owner sends it.` : `Signing link emailed to ${c.name} (${c.email}).` });
+        if (!linksOnly) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId, kind: "invite" });
       }
     }
     const expiresAt = now + days * 86_400_000;
-    await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt, updatedAt: now });
+    await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt, linksOnly: linksOnly || undefined, updatedAt: now });
     await crmDocument(ctx, doc._id, "contract_sent", "contract sent"); // Phase 3: the pipeline card moves on
-    await appendEvent(ctx, doc._id, { kind: "send_settings", actor, versionNumber: ver.number, detail: `${actor === OWNER_KEY ? "" : "Sent by Claude, on the owner's OK in chat. "}Sent version ${ver.number} to ${clients.length} signer${clients.length === 1 ? "" : "s"} (${ver.signingOrder === "any" ? "any order" : "one after another"}); links work until ${new Date(expiresAt).toISOString()}.` });
+    await appendEvent(ctx, doc._id, { kind: "send_settings", actor, versionNumber: ver.number, detail: `${actor === OWNER_KEY ? "" : "Sent by Claude, on the owner's OK in chat. "}${linksOnly ? "Made the links for" : "Sent"} version ${ver.number} ${linksOnly ? "for" : "to"} ${clients.length} signer${clients.length === 1 ? "" : "s"} (${ver.signingOrder === "any" ? "any order" : "one after another"}); links work until ${new Date(expiresAt).toISOString()}.` });
     await copyOnSend(ctx, doc, ver.number, cc, actor); // D160: after the signers' links, so their email names who's copied
-    await closeRequests(ctx, doc._id, ["approve", "send"]);
     return { sent: clients.length, copied: cc.length, expiresAt };
   }
 }
@@ -572,8 +576,7 @@ export async function sendInPersonCore(ctx: MutationCtx, versionId: Id<"wsVersio
   // and the certificate says so.
   await ctx.db.patch(signingId, { sessionHash: await sha256Hex(`${token}:${session}`), sessionExpiresAt: now + 30 * 60_000, inPerson: { at: now, by: how.by, device: how.device, ...(how.place ? { place: how.place } : {}) } });
   await appendEvent(ctx, doc._id, { kind: "in_person", actor: OWNER_KEY, versionNumber: ver.number, email: c.email, detail: `Signing in person on ${how.device}${where}: ${how.by} confirmed in person that ${c.name} is the one signing. Their email was not confirmed with a code; a signed copy goes to ${c.email}.` });
-  await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt: now + 86_400_000, updatedAt: now });
-  await closeRequests(ctx, doc._id, ["approve", "send"]);
+  await ctx.db.patch(doc._id, { status: "sent", sentAt: now, sentVersion: ver.number, expiresAt: now + 86_400_000, linksOnly: undefined, updatedAt: now });
   return { token, session };
 }
 
@@ -599,11 +602,11 @@ async function voidCore(ctx: MutationCtx, documentId: Id<"wsDocuments">, reason:
     const why = reason?.trim().slice(0, 300) || undefined;
     await ctx.db.patch(doc._id, { status: "voided", voidedAt: now, voidReason: why, updatedAt: now });
     await audit(ctx, { kind: "deleted", text: `cancelled ${doc.title}${why ? ` (${why})` : ""}`, where: "Docs › Contracts", link: `/sign/d/${doc._id}`, businessId: doc.businessId });
-    await closeRequests(ctx, doc._id, ["approve", "send", "cancel"]);
     for (const x of signings) {
       if (x.status === "signed") continue;
       await ctx.db.patch(x._id, { status: "closed", sessionHash: undefined, sessionExpiresAt: undefined, codeHash: undefined, codeExpiresAt: undefined });
-      if (x.sentAt) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "voided" });
+      // Links the owner sends themselves: only somebody the portal itself emailed hears from it.
+      if (x.sentAt && (!doc.linksOnly || x.lastEmailAt)) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "voided" });
     }
     await copiesOnVoid(ctx, doc); // D160
     await appendEvent(ctx, doc._id, { kind: "voided", actor, versionNumber: doc.sentVersion, detail: `Cancelled${actor === OWNER_KEY ? "" : " by Claude, on the owner's OK in chat"}. Every signing link stopped working.${why ? ` Reason: ${why}` : ""}` });
@@ -627,8 +630,9 @@ export async function resendCore(ctx: MutationCtx, documentId: Id<"wsDocuments">
     const x = signings.find((y) => y.signerKey === signerKey);
     if (!x || x.status !== "sent") throw new ConvexError(x?.status === "signed" ? "They've already signed." : "It isn't their turn yet.");
     if (x.lastEmailAt && Date.now() - x.lastEmailAt < 60_000) throw new ConvexError("An email just went to them. Wait a minute.");
-    await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "reminder" });
-    await appendEvent(ctx, doc._id, { kind: "reminder_sent", actor, versionNumber: doc.sentVersion, email: x.email, detail: `Reminder emailed to ${x.name} (${x.email}).` });
+    const first = !!doc.linksOnly && !x.lastEmailAt; // never emailed by the portal: the invite itself, not a reminder of it
+    await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: first ? "invite" : "reminder" });
+    await appendEvent(ctx, doc._id, { kind: first ? "sent" : "reminder_sent", actor, versionNumber: doc.sentVersion, email: x.email, detail: `${first ? "Signing link" : "Reminder"} emailed to ${x.name} (${x.email}).` });
     return null;
   }
 }
@@ -729,119 +733,3 @@ export const deletePreview = internalMutation({
   },
 });
 
-// ---------- Claude's requests (security review, Oct 27) ----------
-// The connector can't approve, send or cancel on its own: it leaves a request, and Heston confirms or declines it
-// on the document page while signed in. So text slipped into a PDF, an email or a signer's name can't get a
-// contract sent with his signature on it, whatever it persuades Claude to type.
-export const REQUEST_TTL = 24 * 3600_000;
-const WHAT_LABEL = { approve: "approve", send: "send", cancel: "cancel" } as const;
-
-export const requestAs = internalMutation({
-  args: { documentId: v.id("wsDocuments"), what: v.union(v.literal("approve"), v.literal("send"), v.literal("cancel")), said: v.string(), expiresInDays: v.optional(v.number()), reason: v.optional(v.string()), cc: ccArg },
-  handler: async (ctx, a) => {
-    const doc = await ctx.db.get(a.documentId);
-    if (!doc) throw new ConvexError("That document doesn't exist.");
-    const need = a.what === "approve" ? "draft" : a.what === "send" ? "approved" : "sent";
-    if (doc.status !== need) throw new ConvexError(`${docLabel(doc.number)} is ${doc.status}; only ${need === "draft" ? "a draft can be approved" : need === "approved" ? "an approved document can be sent" : "a document out for signature can be cancelled"}.`);
-    if (a.what === "approve") {
-      const ver = await currentVersion(ctx, doc);
-      const problems = approvalProblems({ signers: ver.signers, boxes: ver.boxes, pages: ver.pages.length, payment: ver.payment ?? null, ownerSignatureAdopted: !!(await currentSignature(ctx)) });
-      if (problems.length) throw new ConvexError(problems.join(" "));
-    }
-    if (a.expiresInDays !== undefined && (a.expiresInDays < 1 || a.expiresInDays > 90)) throw new ConvexError("Links can last 1 to 90 days.");
-    const cur = await currentVersion(ctx, doc);
-    const cc = a.what === "send" ? cleanCc(a.cc, [...cur.signers.map((x) => x.email), await ownerEmailOf(ctx)]) : [];
-    const now = Date.now();
-    for (const r of await ctx.db.query("wsRequests").withIndex("by_document", (q) => q.eq("documentId", doc._id).eq("status", "pending")).collect()) {
-      if (r.what === a.what) await ctx.db.patch(r._id, { status: "replaced", decidedAt: now });
-    }
-    const said = cleanLine(a.said, 200);
-    // Phase 8a review (H3): an approve request is for the layout as it stands now. Changing the signers, boxes, amount,
-    // order or file afterwards leaves it unconfirmable (the version number alone didn't change on a layout edit).
-    const layoutHash = a.what === "approve" ? await layoutHashOf(doc, cur) : undefined;
-    const requestId = await ctx.db.insert("wsRequests", { documentId: doc._id, what: a.what, versionNumber: doc.currentVersion, ...(layoutHash ? { layoutHash } : {}), expiresInDays: a.expiresInDays, ...(cc.length ? { cc } : {}), reason: a.reason?.trim().slice(0, 300) || undefined, said, status: "pending", createdAt: now });
-    await appendEvent(ctx, doc._id, { kind: "claude_requested", actor: "claude", versionNumber: doc.currentVersion, detail: `Claude asked to ${WHAT_LABEL[a.what]} version ${doc.currentVersion}${cc.length ? `, copying ${cc.map((c) => c.email).join(", ")}` : ""} through the connector, saying the owner told it: "${said}". Waiting for the owner to confirm on the site.` });
-    return { requestId, expiresAt: now + REQUEST_TTL };
-  },
-});
-
-// Final test (Oct 28): Heston approved and sent WS-00005 with the page's own buttons, and Claude's approve request sat
-// there as "pending" with nothing left to confirm. Doing the thing directly now closes any request it answers
-// ("overtaken"), and a request that no longer fits the document's status is never shown as waiting.
-const FITS: Record<"approve" | "send" | "cancel", string[]> = { approve: ["draft"], send: ["approved"], cancel: ["sent"] };
-export const stillFits = (what: "approve" | "send" | "cancel", status: string) => FITS[what].includes(status);
-
-async function closeRequests(ctx: MutationCtx, documentId: Id<"wsDocuments">, whats: Array<"approve" | "send" | "cancel">) {
-  const now = Date.now();
-  for (const r of await ctx.db.query("wsRequests").withIndex("by_document", (q) => q.eq("documentId", documentId).eq("status", "pending")).collect()) {
-    if (whats.includes(r.what)) await ctx.db.patch(r._id, { status: "overtaken", decidedAt: now });
-  }
-}
-
-async function pendingOf(ctx: QueryCtx, documentId: Id<"wsDocuments">) {
-  const now = Date.now();
-  const doc = await ctx.db.get(documentId);
-  return (await ctx.db.query("wsRequests").withIndex("by_document", (q) => q.eq("documentId", documentId).eq("status", "pending")).collect()).filter((r) => now - r.createdAt < REQUEST_TTL && !!doc && stillFits(r.what, doc.status));
-}
-
-export const requestsFor = query({
-  args: { documentId: v.id("wsDocuments") },
-  handler: async (ctx, { documentId }) => {
-    await requireAll(ctx, "docs");
-    return (await pendingOf(ctx, documentId)).map((r) => ({ _id: r._id, what: r.what, versionNumber: r.versionNumber, expiresInDays: r.expiresInDays ?? null, cc: r.cc ?? [], reason: r.reason ?? null, said: r.said, createdAt: r.createdAt }));
-  },
-});
-
-export const pendingRequests = query({
-  args: {},
-  handler: async (ctx) => {
-    await requireAll(ctx, "docs");
-    const now = Date.now();
-    const rows = (await ctx.db.query("wsRequests").withIndex("by_status", (q) => q.eq("status", "pending")).order("desc").take(50)).filter((r) => now - r.createdAt < REQUEST_TTL);
-    const out = [];
-    for (const r of rows) { const d = await ctx.db.get(r.documentId); if (d && stillFits(r.what, d.status)) out.push({ _id: r._id, documentId: r.documentId, label: docLabel(d.number), title: d.title, what: r.what, createdAt: r.createdAt }); }
-    return out;
-  },
-});
-
-export const requestStatus = internalQuery({
-  args: { documentId: v.id("wsDocuments") },
-  handler: async (ctx, { documentId }) => {
-    const rows = await ctx.db.query("wsRequests").withIndex("by_document", (q) => q.eq("documentId", documentId)).collect();
-    const now = Date.now();
-    const doc = await ctx.db.get(documentId);
-    const shown = (r: (typeof rows)[number]) => r.status !== "pending" ? r.status : now - r.createdAt >= REQUEST_TTL ? "expired" : doc && !stillFits(r.what, doc.status) ? "overtaken" : "pending";
-    return rows.sort((a, b) => b.createdAt - a.createdAt).slice(0, 5).map((r) => ({ what: r.what, status: shown(r), asked: new Date(r.createdAt).toISOString(), decided: r.decidedAt ? new Date(r.decidedAt).toISOString() : null, error: r.error ?? null }));
-  },
-});
-
-export const decideRequest = mutation({
-  args: { requestId: v.id("wsRequests"), confirm: v.boolean() },
-  handler: async (ctx, { requestId, confirm }) => {
-    await requireMe(ctx);
-    const r = await ctx.db.get(requestId);
-    if (!r) throw new ConvexError("That request doesn't exist.");
-    const now = Date.now();
-    if (r.status !== "pending") throw new ConvexError(`That request was already ${r.status}.`);
-    if (now - r.createdAt >= REQUEST_TTL) { await ctx.db.patch(r._id, { status: "expired", decidedAt: now }); throw new ConvexError("That request is over a day old. Ask Claude again, or do it yourself here."); }
-    const doc = (await ctx.db.get(r.documentId))!;
-    if (!confirm) {
-      await ctx.db.patch(r._id, { status: "declined", decidedAt: now });
-      await appendEvent(ctx, doc._id, { kind: "claude_request_declined", actor: OWNER_KEY, versionNumber: doc.currentVersion, detail: `The owner declined Claude's request to ${WHAT_LABEL[r.what]} this document.` });
-      return { done: false };
-    }
-    if (!stillFits(r.what, doc.status)) { await ctx.db.patch(r._id, { status: "overtaken", decidedAt: now }); throw new ConvexError(`Nothing to confirm: the document is already ${doc.status}.`); }
-    if (doc.currentVersion !== r.versionNumber) throw new ConvexError(`The document has moved on to version ${doc.currentVersion} since Claude asked. Decline this and check it again.`);
-    if (r.what === "approve" && !r.layoutHash) throw new ConvexError("This request was made before requests were tied to the document's layout. Decline it and ask Claude again.");
-    if (r.what === "approve" && r.layoutHash !== (await layoutHashOf(doc, await currentVersion(ctx, doc)))) {
-      throw new ConvexError("The document changed since Claude asked (signers, boxes, amount or file). Decline this, check it, and approve it yourself or ask Claude again.");
-    }
-    await appendEvent(ctx, doc._id, { kind: "claude_request_confirmed", actor: OWNER_KEY, versionNumber: doc.currentVersion, detail: `The owner confirmed on the site, signed in: ${WHAT_LABEL[r.what]} (asked by Claude).` });
-    const ver = await currentVersion(ctx, doc);
-    if (r.what === "approve") await approveCore(ctx, ver._id, OWNER_KEY);
-    else if (r.what === "send") await sendCore(ctx, ver._id, r.expiresInDays, OWNER_KEY, r.cc);
-    else await voidCore(ctx, doc._id, r.reason, OWNER_KEY);
-    await ctx.db.patch(r._id, { status: "done", decidedAt: now });
-    return { done: true };
-  },
-});

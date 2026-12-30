@@ -37,7 +37,7 @@ export function dueSteps(d: DesktopBridge | null, me: SetupMe | null | undefined
 }
 
 /** Pages the steps never cover: a release being signed, a connector's request, and Google's answer coming back. */
-export const keepsPage = (path: string, search: string) => /^\/(releases|confirm)\//.test(path) || new URLSearchParams(search).has("gcode");
+export const keepsPage = (path: string, search: string) => /^\/releases\//.test(path) || new URLSearchParams(search).has("gcode");
 
 const asks = new Set<() => void>();
 /** Settings: "Set up again". */

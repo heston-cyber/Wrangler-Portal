@@ -148,7 +148,7 @@ export const stateMsg = (state: string, from: string): string | undefined => ({
   expired: `This link has expired. Ask ${from} to send it again.`,
   superseded: "There's a newer version of this document. Use the link in the most recent email.",
   signed: "You've already signed this document.",
-  waiting: "It isn't your turn to sign yet. You'll get an email when it is.",
+  waiting: "It isn't your turn to sign yet. You'll hear when it is.",
 } as Record<string, string>)[state];
 
 async function withSession(ctx: MutationCtx, token: string, session: string, opts: { allowSigned?: boolean } = {}): Promise<Fail | { s: Doc<"wsSignings">; doc: Doc<"wsDocuments">; all: Doc<"wsSignings">[]; from: string }> {
@@ -419,8 +419,8 @@ export const sign = internalMutation({
       const next = Math.min(...waiting.map((x) => x.order));
       for (const x of waiting.filter((w) => w.order === next)) {
         await ctx.db.patch(x._id, { status: "sent", sentAt: now });
-        await appendEvent(ctx, doc._id, { kind: "sent", actor: "system", versionNumber: ver.number, email: x.email, detail: `Signing link emailed to ${x.name} (${x.email}): their turn.` });
-        await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "invite" });
+        await appendEvent(ctx, doc._id, { kind: "sent", actor: "system", versionNumber: ver.number, email: x.email, detail: doc.linksOnly ? `${x.name}'s signing link works now (${x.email}): their turn. It was not emailed: the owner sends it.` : `Signing link emailed to ${x.name} (${x.email}): their turn.` });
+        if (!doc.linksOnly) await ctx.scheduler.runAfter(0, internal.signing.emailInvite, { signingId: x._id, kind: "invite" });
       }
     }
     await ctx.db.patch(doc._id, { updatedAt: now });
@@ -447,7 +447,7 @@ export const emailData = internalQuery({
     const doc = (await ctx.db.get(s.documentId))!;
     const all = await ctx.db.query("wsSignings").withIndex("by_document", (q) => q.eq("documentId", s.documentId).eq("versionNumber", s.versionNumber)).collect();
     const copied = (await ctx.db.query("wsCopies").withIndex("by_document", (q) => q.eq("documentId", s.documentId).eq("versionNumber", s.versionNumber)).collect()).map((c) => c.name ? `${c.name} (${c.email})` : c.email);
-    return { s, doc, label: docLabel(doc.number), all: all.map((x) => ({ name: x.name, status: x.status })), copied };
+    return { s, doc, label: docLabel(doc.number), all: all.map((x) => ({ name: x.name, status: x.status, justNow: x.status === "sent" && !!s.signedAt && (x.sentAt ?? 0) >= s.signedAt })), copied };
   },
 });
 
@@ -498,7 +498,9 @@ export const notifyOwner = internalAction({
     const left = d.all.filter((x) => x.status !== "signed").map((x) => x.name);
     const m = kind === "locked" ? ownerLockedMail(b, { signer: d.s.name, title: d.doc.title, label: d.label, link })
       : kind === "all_signed" ? ownerAllSignedMail(b, { title: d.doc.title, label: d.label, link })
-      : ownerSignedMail(b, { signer: d.s.name, title: d.doc.title, label: d.label, left, link });
+      : ownerSignedMail(b, { signer: d.s.name, title: d.doc.title, label: d.label, left, link,
+        // C-197: with links the owner sends, the next person hears nothing until the owner sends theirs.
+        yours: d.doc.linksOnly ? d.all.filter((x) => x.justNow).map((x) => x.name) : [] });
     // 5e review (Nov 6): the bell hears it too, even with the email off (D146). A notice only; signing is unchanged.
     try { if (d.doc.businessId) await ctx.runMutation(internal.bell.post, { businessId: d.doc.businessId, kind: "contracts", title: m.subject, key: `ws-owner-${kind}:${signingId}`, link: `/sign/d/${d.doc._id}` }); } catch { /* the bell never stops the email (second 5e review) */ }
     if (await ctx.runQuery(internal.emails.isOff, { email: to, kind: `ws-owner-${kind}`, ...(d.doc.businessId ? { businessId: d.doc.businessId } : {}) })) return null; // Settings › Notifications

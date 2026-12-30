@@ -198,22 +198,4 @@ describe("D160 · CC on contracts", () => {
     await expect(me.mutation(api.sign.send, { versionId: v2, cc: Array.from({ length: 11 }, (_, i) => ({ email: `p${i}@x.example` })) })).rejects.toThrow(/10 people at most/);
     expect(await me.mutation(api.sign.send, { versionId: v2, cc: [{ email: "a@x.example" }, { email: "A@x.example " }] })).toMatchObject({ copied: 1 });
   });
-
-  test("C6 Claude's send request carries the CC list; nothing goes until Heston confirms", async () => {
-    const x = await document({ sign: false, cc: [] });
-    await x.me.mutation(api.sign.voidDocument, { documentId: x.documentId });
-    // (the request flow is the same for a fresh approved version; check it on the record)
-    const t = x.t;
-    const reqId = await t.run(async (ctx) => {
-      const doc = (await ctx.db.get(x.documentId))!;
-      await ctx.db.patch(doc._id, { status: "approved" });
-      return null;
-    });
-    expect(reqId).toBeNull();
-    const r = await t.mutation(internal.sign.requestAs, { documentId: x.documentId, what: "send", said: "send it and cc Ana", cc: [ANA], asBusiness: await t.run(async (ctx) => (await ctx.db.get(x.documentId))!.businessId!) });
-    const shown = await x.me.query(api.sign.requestsFor, { documentId: x.documentId });
-    expect(shown[0]).toMatchObject({ what: "send", cc: [{ email: "ana@harbor.example", name: "Ana Ruiz" }] });
-    expect(r.requestId).toBeTruthy();
-    expect(x.w.mails.filter((m) => m.to === "ana@harbor.example")).toHaveLength(0);
-  });
 });

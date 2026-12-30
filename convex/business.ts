@@ -232,11 +232,12 @@ export const brand = query({
 
 /** Phase 9 step 6b: whose key a connector request carries: the business's name and its owner's (for the instructions' first line). */
 export const connectorOwner = internalQuery({
-  args: {},
-  handler: async (ctx) => {
+  args: { by: v.optional(v.id("users")) }, // the owner who made the key: where a business has two, that's who Claude works for
+  handler: async (ctx, { by }) => {
     const c = await businessContact(ctx, businessInScope(ctx));
     const biz = c.businessId ? await ctx.db.get(c.businessId) : null;
-    let owner = biz?.ownerName?.trim() || null;
+    const owners = biz ? (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz._id)).collect()).filter((m) => !m.revokedAt && m.role === "owner") : [];
+    let owner = (by && owners.length > 1 ? (await ctx.db.get(by))?.name?.trim() : null) || biz?.ownerName?.trim() || null;
     if (!owner && biz) {
       const first = (await ctx.db.query("memberships").withIndex("by_business_email", (q) => q.eq("businessId", biz._id)).collect()).filter((m) => !m.revokedAt && m.role === "owner" && m.userId).sort((x, y) => x.createdAt - y.createdAt)[0];
       owner = first?.userId ? (await ctx.db.get(first.userId))?.name?.trim() || null : null;

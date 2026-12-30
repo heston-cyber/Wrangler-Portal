@@ -164,7 +164,7 @@ describe("right-click on the Dashboard", () => {
   it("D1 Needs you rows, clients, activity rows and tiles all open a menu, with their own actions", () => {
     const need = home.slice(home.indexOf("function NeedRow("), home.indexOf("/** Phase 5b step 5 (D143): a shoot someone moved"));
     expect(need.match(/<ListRow (?!menu=\{menu\})/g)).toBeNull(); // every row in NeedRow carries the menu
-    expect(need).toContain('{ key: "remind", label: "Remind"');
+    expect(need).toContain('{ key: "remind", label: n.made ? "Email it" : "Remind"');
     expect(need).toMatch(/key: "cancel", label: "Cancel signing…", danger: true[\s\S]{0,200}form: \{ title:/); // asks first
     expect(need).toContain('label: "Start the contract"');
     expect(home).toContain('{ key: "rename", label: "Rename…"');

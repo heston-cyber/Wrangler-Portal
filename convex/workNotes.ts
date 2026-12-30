@@ -5,7 +5,8 @@
 // Where the privacy lives: every read goes through `noteFor` (one note), or an index or search that already says whose
 // notes it wants (`private: false`, or `private: true` with the caller's own login). A private note someone else wrote
 // answers exactly like one that doesn't exist. Nothing about a private note is written to Activity, and the business's
-// export (yourData.ts) and the Claude connector (lib/siteActions.ts) leave notes out as described there.
+// export (yourData.ts) leaves private ones out. The Claude connector (C-197, lib/siteMore.ts) opens what its owner may: the
+// team's and the owner's own, never someone else's private note.
 //
 // The words live in their own table (workNoteBodies), so a list of notes never reads them.
 import { v, ConvexError } from "convex/values";

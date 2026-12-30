@@ -450,7 +450,7 @@ describe.skipIf(!process.env.KIT_FIXTURES)("kit fixtures", () => {
       ...noteIds.map((id): [string, Record<string, unknown>] => ["inbox.noteDetail#" + id, { noteId: id }]),
       ["library.video", { videoId: w.harbor30.v }], ["notes.forVersion", { versionId: w.harbor30.last }], ["transcripts.forVersion", { versionId: w.harbor30.last }],
       ["waveforms.forVersion", { versionId: w.harbor30.last }], ["views.forVideo", { videoId: w.harbor30.v }], ["shares.coveringVideo", { videoId: w.harbor30.v }], ["register.sheetKey", {}], ["dropbox.status", {}], ["dropbox.flagged", {}], ["portalKeys.listKeys", {}], ["shares.list", {}],
-      ["sign.pendingRequests", {}], ["approvals.forVideo", { videoId: w.harbor30.v }], ["sign.requestsFor", { documentId: w.d1 }],
+      ["approvals.forVideo", { videoId: w.harbor30.v }],
 ["builder.getBuild#" + b1, { buildId: b1 }], ["builder.getProfile", {}], ["builder.listFonts", {}], ["builder.listStyles", {}],
       ["sign.get#" + w.d1, { documentId: w.d1 }], ["sign.get#" + w.d2, { documentId: w.d2 }], ["sign.get#" + w.d3, { documentId: w.d3 }],
       ["projects.page#" + w.p1, { projectId: w.p1 }], ["projectItems.forProject#" + w.p1, { projectId: w.p1 }], ["links.forProject#" + w.p1, { projectId: w.p1 }], ["crm.ledger#" + w.p1, { projectId: w.p1 }], ["team.projectPeople#" + w.p1, { projectId: w.p1 }], ["shoots.forProject#" + w.p1, { projectId: w.p1 }], ["fileRequests.forProject#" + w.p1, { projectId: w.p1 }], ["briefs.forProject#" + w.p1, { projectId: w.p1 }], ["briefs.settings", {}], ["calendar.settings", {}], ["projects.nextRound#" + w.harbor30.v, { videoId: w.harbor30.v }],
