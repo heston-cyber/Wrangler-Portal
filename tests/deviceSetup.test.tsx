@@ -197,7 +197,6 @@ describe("F5 a client's Inbox on the Mac", () => {
 describe("F6 pages the steps never cover", () => {
   it("a release being signed, a connector's request, Google's answer", () => {
     expect(keepsPage("/releases/abc/sign", "")).toBe(true);
-    expect(keepsPage("/confirm/abc", "")).toBe(true);
     expect(keepsPage("/settings/calendar", "?gcode=1&gstate=2")).toBe(true);
     expect(keepsPage("/", "")).toBe(false);
   });

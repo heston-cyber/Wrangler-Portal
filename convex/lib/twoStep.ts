@@ -71,12 +71,12 @@ export async function owedBy(ctx: Ctx, userId: Id<"users">, here: Id<"authSessio
 }
 
 /** Before something that could do lasting harm: a login held to a second step gives it again when its last one is over ten
- *  minutes old. One that isn't goes on as before. Claude's connector has no device to ask: what it does here waits for the
- *  owner's own Confirm, which asks (confirm.ts). */
+ *  minutes old. One that isn't goes on as before. Claude's connector has no device to ask (C-197: it has no Confirm page
+ *  any more), so for a login held to a second step, what asks for one is done by the owner on the site. */
 export async function freshStep(ctx: Ctx) {
-  if ((ctx as { viaClaude?: boolean }).viaClaude) return;
   const userId = await getAuthUserId(ctx), user = userId ? await ctx.db.get(userId) : null;
   if (!user || !(await mustStep(ctx, user, await loginRow(ctx, user._id)))) return;
+  if ((ctx as { viaClaude?: boolean }).viaClaude) throw new ConvexError("This asks for the owner's second step (two-step sign-in), so they do it on the site.");
   await requireSecondStep(ctx);
 }
 

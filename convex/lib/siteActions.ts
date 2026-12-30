@@ -2,13 +2,16 @@
 // business owner. Each is one of:
 //   read    answers, changes nothing
 //   change  done directly (Activity says "Claude"); if the run would send anything to anyone it's undone, and Claude
-//           is told to ask (siteGuard.ts)
-//   ask     always a request Heston confirms on the site: it reaches someone even when no email goes (a shoot on the
-//           client's portal, a booking offered)
-//   delete  always a request Heston confirms (a review link is the one thing deleted directly, at his asking, Dec 9)
-// Not here on purpose: signing (releases are signed in person, contracts through Sign's own tools), money (8c), W-9s and
-// tax details, moving work to another client (Heston does that on the site), and the client's, vendor's and guest's own
-// pages. 8c and 8d add the rest of the site to this same list.
+//           is told so (siteGuard.ts)
+//   ask     reaches someone (even when no email goes: a shoot on the client's portal, a booking offered): done at once,
+//           when Heston asked for it in the chat (his words go with it and into Activity)
+//   delete  the same, for deleting something
+//   owner   only Heston, on the site: listed so Claude knows it's there and can send him to the page
+// C-197 (Heston, Dec 28 and 30): there's no Confirm page any more. "It should be able to do everything except actually
+// send contracts or invoices or send emails with contracts or invoices in them." "Only tight rules around money." So
+// sending or reminding about an invoice, quote, proposal or contract, paying, charging, refunding, voiding, marking paid,
+// a vendor's invoice, subscriptions, bank details and the prices clients see are "owner"; making them, their links and
+// the ledger are Claude's. tests/connectorWhole.test.ts holds every public function to being here or in lib/siteNotHere.ts.
 import * as library from "../library";
 import { carriesText, videoCarries } from "../library";
 import { sameAudience } from "./audience";
@@ -31,7 +34,9 @@ import * as creative from "../creative";
 import * as canvas from "../canvas";
 import * as delivery from "../delivery";
 import * as deliveryLinks from "../deliveryLinks";
+import type { Id } from "../_generated/dataModel";
 import * as invoices from "../invoices";
+import { payLink } from "../invoicePay";
 import * as pastInvoices from "../pastInvoices";
 import * as invoiceReminders from "../invoiceReminders";
 import * as quotes from "../quotes";
@@ -48,6 +53,7 @@ import * as business from "../business";
 import * as brandKit from "../brandKit";
 import * as calendarMod from "../calendar";
 import * as clients from "../clients";
+import * as inbox from "../inbox";
 import * as messages from "../messages";
 import * as calls from "../calls";
 import * as testimonials from "../testimonials";
@@ -65,27 +71,31 @@ import * as overviews from "../overviews";
 import * as activity from "../activity";
 import * as auditLog from "../auditLog";
 import * as pageText from "../pageText";
-import { parseTo } from "./offers";
 import { KICKOFF_BRIEF } from "./kickoff";
 import { briefingHeadings } from "./wsBriefing";
 import { pageOf } from "./wsBuilder";
 import { portalPeople } from "../projects";
 import type { Questionnaire } from "./questionnaire";
-import { quoteTotals } from "../quotes";
 import type { QueryCtx } from "../_generated/server";
 import { ConvexError } from "convex/values";
 
-export type Mode = "read" | "change" | "ask" | "delete";
+export type Mode = "read" | "change" | "ask" | "delete" | "owner";
 export type Area = "projects" | "production" | "crew" | "work" | "creative" | "delivery" | "money" | "sales" | "clients" | "settings" | "home";
 /** A registered Convex function, as the runtime keeps it. */
 export type SiteFn = { _handler: (ctx: unknown, args: unknown) => Promise<unknown>; exportArgs: () => string; isQuery?: boolean; isMutation?: boolean; isAction?: boolean };
 type Args = Record<string, unknown>;
 export type Entry = {
   mode: Mode; area: Area; does: string; fn: SiteFn;
+  /** owner: the page on the site where Heston does it. */
+  at?: string;
+  /** When these arguments, or the record as it is now, make it something only Heston does (the reason). */
+  ownerWhen?: (ctx: QueryCtx, a: Args) => Promise<string | null>;
   /** For a change: when these arguments make it reach someone, it's an ask (the reason, shown to Claude). */
   askWhen?: (a: Args) => string | null;
   /** For a change: when the record as it is now makes it reach someone (a shared board, a client's task), it's an ask. */
   outside?: (ctx: QueryCtx, a: Args) => Promise<string | null>;
+  /** Worked out from the whole answer before its secrets are dropped (a page's own address, never a bare token). */
+  adds?: (answer: Record<string, unknown>) => Record<string, unknown>;
   /** Fields of the answer that never leave (beyond the W-9, tax, bank and secret ones every answer drops). */
   hide?: string[];
   /** Dec 9: kinds of thing (the guard's own names, e.g. "Review link") this change may make directly, because the
@@ -93,13 +103,10 @@ export type Entry = {
   quiet?: string[];
   /** Never through the connector with these arguments (the reason). */
   refuse?: (a: Args) => string | null;
-  /** Shown on the Confirm page: what this does beyond what's listed as sent. */
+  /** What this does beyond what's listed as sent. */
   note?: string;
-  /** Phase 8c: a site function that talks to Stripe (an action). It can't be tried first or run by the connector: it
-   *  runs from Heston's own Confirm page, signed in as him, exactly as his button on the site would. `shows` says what
-   *  goes out (its Sends lines), read live and bound like everything else. */
-  onPage?: boolean;
-  /** More lines for the Confirm page, read live (which files a delivery releases, which tasks a template makes). */
+  /** What goes out, for a try first (site_do with dry_run) and, where an action sends its own emails, for Activity (its
+   *  Sends lines). */
   shows?: (ctx: QueryCtx, a: Args) => Promise<Array<{ label: string; value: string }>>;
 };
 
@@ -183,6 +190,7 @@ const fn = (x: unknown) => x as SiteFn;
 const r = (area: Area, f: unknown, does: string): Entry => ({ mode: "read", area, does, fn: fn(f) });
 const c = (area: Area, f: unknown, does: string, more: Partial<Entry> = {}): Entry => ({ mode: "change", area, does, fn: fn(f), ...more });
 const ask = (area: Area, f: unknown, does: string, note: string, more: Partial<Entry> = {}): Entry => ({ mode: "ask", area, does, fn: fn(f), note, ...more });
+const own = (area: Area, f: unknown, does: string, at: string): Entry => ({ mode: "owner", area, does, fn: fn(f), at });
 const del = (area: Area, f: unknown, does: string, note?: string): Entry => ({ mode: "delete", area, does, fn: fn(f), ...(note ? { note } : {}) });
 
 // D248 review (Dec 8): a reminder is emailed later by the reminder job, so setting one is an ask too (Claude's direct
@@ -194,97 +202,12 @@ const MOVE_CLIENT = "Moving a project to another client is its own action: homes
 
 // ---------- Phase 8c: money ----------
 const usd = (cents: unknown) => `$${(Number(cents ?? 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const linesOf = (ls: unknown) => (Array.isArray(ls) ? ls : []).map((l: Record<string, unknown>) => `${String(l.description ?? "")} · ${String(l.qty ?? 1)} × ${usd(l.unitCents)}`).join("\n");
-/** What an invoice says, as the client will get it (8c review M2: its kind and project too, and what paying it does). */
-const invoiceLines = async (ctx: QueryCtx, id: unknown) => {
-  const i = await get(ctx, "invoices", id);
-  if (!i) return [];
-  const p = i.projectId ? await get(ctx, "projects", i.projectId) : null;
-  return [
-    { label: "Invoice", value: `${String(i.number ?? "Draft")} · ${String(i.title ?? "")}` },
-    { label: "Kind", value: `${String(i.kind ?? "other")} invoice${p ? ` for the project ${String(p.name ?? "")}` : ""}` },
-    ...(i.kind === "final" && p ? [{ label: "When paid", value: `Paid in full, it opens ${String(p.name ?? "the project")}'s final files to the client.` }] : []),
-    { label: "Bill to", value: `${String(i.billTo?.name ?? "")}${i.billTo?.company ? ` (${i.billTo.company})` : ""} <${String(i.billTo?.email ?? "")}>` },
-    ...(i.billTo?.address ? [{ label: "Billing address", value: String(i.billTo.address).split("\n").join(", ") }] : []),
-    ...(i.billTo?.phone ? [{ label: "Phone", value: String(i.billTo.phone) }] : []),
-    { label: "Lines", value: linesOf(i.lines) || "None" },
-    ...(i.discountCents ? [{ label: "Discount", value: usd(i.discountCents) }] : []),
-    ...(i.taxPercent ? [{ label: "Tax", value: `${i.taxPercent}%` }] : []),
-    { label: "Total", value: usd(i.totalCents) },
-    { label: "Due", value: String(i.dueDate ?? "") },
-    ...(i.memo ? [{ label: "Memo", value: String(i.memo) }] : []),
-  ];
-};
-/** Who a quote's Send reaches, by the very rule quotes.markSent uses (8c review H1, M4), and what the email carries. */
-const quoteLines = async (ctx: QueryCtx, a: Args) => {
-  const q = await get(ctx, "quotes", a.quoteId);
-  if (!q) return [];
-  const legacy = a.resend === true && !!q.token && a.to === undefined && a.copyLink !== true;
-  const list = legacy ? (q.contact?.email ? [{ email: String(q.contact.email), name: String(q.contact.name ?? "") }] : [])
-    : a.to !== undefined ? parseTo(String(a.to), typeof a.name === "string" ? a.name : undefined)
-    : a.copyLink !== true && q.contact?.email ? [{ email: String(q.contact.email), name: String(q.contact.name ?? "") }] : [];
-  if (!list.length && a.copyLink !== true) throw new ConvexError("Add who it goes to (or copy its link): it can't be sent to no one.");
-  // Re-review L-e: the name a person already on the quote has is the one the email greets.
-  const rows = await ctx.db.query("offerRecipients").withIndex("by_quote", (qq) => qq.eq("quoteId", q._id as never)).collect();
-  const people = list.map((x) => { const old = rows.find((r) => String(r.email).toLowerCase() === x.email.toLowerCase()); const n = old?.name ?? x.name; return `${n ? `${n} ` : ""}<${x.email}>`; });
-  const sends = [
-    ...(people.length ? [`Quote email with their own link to ${people.join(", ")}`] : []),
-    ...(a.copyLink === true ? ["a link for the owner to copy and send themselves"] : []),
-  ];
-  const t = Array.isArray(q.lines) && q.deposit ? quoteTotals({ lines: q.lines, discountCents: q.discountCents, taxPercent: q.taxPercent, deposit: q.deposit }) : null;
-  return [
-    { label: "Quote", value: `${String(q.number ?? "")} · ${String(q.title ?? "")}` },
-    { label: "Lines", value: linesOf(q.lines) || "None" },
-    ...(t?.discount ? [{ label: "Discount", value: usd(t.discount) }] : []),
-    ...(t?.tax ? [{ label: "Tax", value: `${q.taxPercent}%: ${usd(t.tax)}` }] : []),
-    { label: "Total", value: usd(t?.total ?? q.totalCents) },
-    ...(t && q.deposit ? [{ label: "Deposit to book", value: `${q.deposit.kind === "percent" ? `${q.deposit.value}%: ` : ""}${usd(t.deposit)}` }] : []),
-    ...(q.validUntil ? [{ label: "Valid until", value: String(q.validUntil) }] : []),
-    ...(q.terms ? [{ label: "Terms (in the email and on the page)", value: String(q.terms) }] : []),
-    { label: "Sends", value: sends.join("; and ") },
-  ];
-};
-/** A vendor invoice, with whose and how much (8c review M7). */
-const vendorInvoiceLines = async (ctx: QueryCtx, a: Args, tell: string) => {
-  const vi = await get(ctx, "vendorInvoices", a.invoiceId);
-  if (!vi) return [];
-  const vd = vi.vendorId ? await get(ctx, "vendors", vi.vendorId) : null;
-  const p = vi.projectId ? await get(ctx, "projects", vi.projectId) : null;
-  return [
-    { label: "Vendor", value: `${String(vd?.name ?? "A vendor")} <${String(vd?.email ?? "")}>` },
-    { label: "Their invoice", value: `${String(vi.number ?? vi.title ?? "")}${p ? ` for ${String(p.name ?? "")}` : ""}` },
-    { label: "Total", value: usd(vi.totalCents ?? vi.cents) },
-    ...(typeof a.paidOn === "string" ? [{ label: "Paid on", value: `${a.paidOn} by ${String(a.method ?? "")}${a.reference ? ` (${String(a.reference)})` : ""}` }] : []),
-    { label: "Sends", value: `${tell} to ${String(vd?.name ?? "the vendor")} <${String(vd?.email ?? "")}>` },
-  ];
-};
+/** A quote's or proposal's link without its email: the only way the connector runs their Send. */
+const linkOnly = (a: Args, what: string) => (a.copyLink === true && Object.entries(a).every(([k, x]) => x === undefined || k === "copyLink" || k === `${what}Id`) ? null
+  : `Only the owner sends a ${what}. Pass copyLink: true and nothing else to get its link for an email they send.`);
 
-// ---------- Phase 8d: sending a proposal or briefing again (the first send makes its PDF in Heston's browser) ----------
+// ---------- Phase 8d: sharing a briefing again (the first share makes its PDF in Heston's browser) ----------
 const noFile = (a: Args) => (a.storageId !== undefined ? "A file can't be handed in here." : null);
-const proposalSend = async (ctx: QueryCtx, a: Args) => {
-  const p = await get(ctx, "proposals", a.proposalId);
-  if (!p) return [];
-  if (p.status !== "sent") throw new ConvexError("The first send makes the proposal's PDF in your browser: send it from the proposal's page on the site.");
-  // 8d review M5: once it's out, the original message goes with it, and the links' expiry changes on its page.
-  if (a.message !== undefined || a.move !== undefined || a.expiresInDays !== undefined) throw new ConvexError("Sending it again uses its original message; leave out message, move and expiresInDays.");
-  const b = p.buildId ? await get(ctx, "wsBuilds", p.buildId) : null;
-  const client = b?.fields?.client ?? {};
-  const legacy = a.resend === true && !!p.token && a.to === undefined && a.copyLink !== true;
-  const list = legacy ? (p.contact?.email ? [{ email: String(p.contact.email), name: String(p.contact.name ?? "") }] : [])
-    : a.to !== undefined ? parseTo(String(a.to), typeof a.name === "string" ? a.name : undefined)
-    : a.copyLink === true ? [] : client.email ? [{ email: String(client.email).trim().toLowerCase(), name: String(client.name ?? "") }] : [];
-  if (!list.length && a.copyLink !== true) throw new ConvexError("Add who it goes to (or copy its link): it can't be sent to no one.");
-  const rows = await ctx.db.query("offerRecipients").withIndex("by_proposal", (q) => q.eq("proposalId", p._id as never)).collect();
-  const now = Date.now();
-  const named = list.map((x) => { const old = rows.find((r) => String(r.email).toLowerCase() === x.email.toLowerCase()); const n = old?.name ?? x.name;
-    return `${n ? `${n} ` : ""}<${x.email}>${old?.stoppedAt ? " (their link was stopped: they get a new one)" : old && now - Number(old.sentAt ?? 0) < 10 * 60_000 ? " (emailed in the last 10 minutes: skipped)" : ""}`; });
-  const sends = [...(named.length ? [`Proposal email with their own link to ${named.join(", ")}`] : []), ...(a.copyLink === true ? ["a link for the owner to copy and send themselves"] : [])];
-  return [
-    { label: "Proposal", value: `${String(p.number ?? "")} · ${String(b?.title ?? p.title ?? "")} (the copy already sent)` },
-    ...(p.message ? [{ label: "Its message", value: String(p.message) }] : []),
-    { label: "Sends", value: sends.join("; and ") },
-  ];
-};
 const briefingSend = async (ctx: QueryCtx, a: Args) => {
   const br = await get(ctx, "briefings", a.briefingId);
   if (!br) return [];
@@ -308,8 +231,8 @@ const briefingSend = async (ctx: QueryCtx, a: Args) => {
 // ---------- 8d review ----------
 /** H3: the kickoff brief's questions as they'll be sent (shown, and so bound: a change after Heston's OK is caught). */
 const briefQuestions = async (ctx: QueryCtx) => {
-  // This business's own (the Confirm page's caller is its owner; businesses aren't scoped, so it's named here).
-  const biz = (ctx as unknown as { scope?: { owner?: string | null } }).scope?.owner;
+  // This business's own (the caller is its owner; businesses aren't scoped, so it's named here).
+  const biz = (ctx as unknown as { scope?: { owner?: string | null } }).scope?.owner ?? (ctx as { actFor?: Id<"businesses"> }).actFor;
   const b = biz ? await get(ctx, "businesses", biz) : null;
   if (!b) throw new ConvexError("This business's kickoff brief isn't here.");
   const qn = ((b as Record<string, any> | null)?.kickoff as Questionnaire | undefined) ?? KICKOFF_BRIEF;
@@ -634,10 +557,10 @@ export const ACTIONS: Record<string, Entry> = {
   "invoices.list": r("money", invoices.list, "Invoices"),
   "invoices.overview": r("money", invoices.overview, "The Payments overview: outstanding, paid, needs you"),
   "invoices.forProject": r("money", invoices.forProject, "A project's invoices"),
-  "invoices.get": { ...r("money", invoices.get, "One invoice with its history and payments (its pay links stay on the site)"), hide: ["hostedUrl", "pdfUrl", "link", "url"] },
+  "invoices.get": { ...r("money", invoices.get, "One invoice with its history and payments, and its pay link (for an email the owner sends; never send it yourself)"), hide: ["hostedUrl", "pdfUrl"], adds: (i) => ({ pay_link: typeof i.payToken === "string" ? payLink(i.payToken) : null }) },
   "invoices.options": r("money", invoices.options, "Who and what a new invoice can be for"),
-  // Dec 9 (Heston): a record only (never in Stripe, never sent, never shown to the client). Recording money received
-  // is an ask, as recording a vendor payment is: it changes a client's totals and the income in Reports.
+  // Dec 9 (Heston): a record only (never in Stripe, never sent, never shown to the client). It changes a client's totals and
+  // the income in Reports, so it's done only when he asks for it.
   "pastInvoices.list": r("money", pastInvoices.list, "A client's invoices recorded from outside the portal (an older Stripe account, a check)"),
   "pastInvoices.save": ask("money", pastInvoices.save, "Record (or change) an invoice the portal never made, so a client's Billed and Paid are complete (amounts in cents; a record only)", "It's recorded on the client's page and counts in their Billed and Paid and in Reports' income on the day it was paid. No money moves and nothing is sent.", {
     shows: async (ctx, a) => {
@@ -657,105 +580,72 @@ export const ACTIONS: Record<string, Entry> = {
   "invoices.saveDraft": c("money", invoices.saveDraft, "Make or change a draft invoice (nothing is sent)"),
   "invoices.draftFinal": c("money", invoices.draftFinal, "Draft a project's final invoice (nothing is sent)"),
   "invoices.deleteDraft": del("money", invoices.deleteDraft, "Delete a draft invoice"),
-  "invoices.send": ask("money", invoices.send, "Send an invoice", "It's finalized in Stripe and can be paid from its link.", {
-    onPage: true, shows: async (ctx, a) => {
-      const l = await invoiceLines(ctx, a.invoiceId);
-      const to = l.find((x) => x.label === "Bill to")?.value;
-      return [...l, { label: "Sends", value: to ? `Invoice email with its pay link to ${to}` : "Nothing (it isn't here)" }];
-    },
-  }),
-  // Nov 21 (Heston): finalized in Stripe and payable from its link, but nothing goes to anyone. A Stripe action, so for
-  // now it runs from Heston's Confirm page like Send; the connector build makes it direct (it sends nothing).
-  "invoices.create": ask("money", invoices.create, "Create an invoice without emailing it", "It's finalized in Stripe with its number and pay link (on its page on the site). Nothing is sent now: no invoice email, not on their portal, no reminders, until Email it. If someone pays from the link, or a payment fails, the receipt or failed-payment email goes to the bill-to address; a final invoice paid on the spot (a credit balance) counts as paid, so its final files open.", {
-    onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Sends", value: "Nothing now (a receipt or failed-payment email to the bill-to address only if someone pays from the link)" }],
-  }),
+  "invoices.send": own("money", invoices.send, "Send an invoice", "/payments"),
+  // Nov 21 (Heston): finalized in Stripe and payable from its link, but nothing goes to anyone. C-197: Claude's own.
+  "invoices.create": c("money", invoices.create, "Finish an invoice without emailing it, and get its number and pay link (link) for an email the owner sends. It's finalized in Stripe; nothing is sent, and it isn't on the client's portal until the owner presses Email it"),
   // Nov 21 (review P-b): an invoice stuck partway through sending. Checks Stripe first; carries on the way it started.
-  "invoices.finishSend": ask("money", invoices.finishSend, "Finish sending an invoice that stopped partway", "The portal checks what Stripe already holds and finishes it, emailed or not as it was started. It never makes a second invoice.", {
-    onPage: true, shows: async (ctx, a) => {
-      // Review 2 #5: say which it is. The mode is read again when Heston confirms, so a change shows as a change.
-      const l = await invoiceLines(ctx, a.invoiceId);
+  "invoices.finishSend": c("money", invoices.finishSend, "Finish making an invoice that stopped partway (only one that was being made without emailing)", {
+    ownerWhen: async (ctx, a) => {
       const i = await get(ctx, "invoices", a.invoiceId);
-      const to = l.find((x) => x.label === "Bill to")?.value;
-      return [...l, { label: "Sends", value: i?.status !== "sending" ? "Nothing (it isn't partway through sending)" : (i.pending as { mode?: string } | undefined)?.mode === "quiet" ? "Nothing (it was being made without emailing)" : `Invoice email with its pay link to ${to ?? "the bill-to address"}` }];
+      return i && (i.pending as { mode?: string } | undefined)?.mode !== "quiet" ? "Finishing this would email the invoice. Only the owner sends invoices: they press Finish sending on its page." : null;
     },
   }),
-  "invoices.emailIt": ask("money", invoices.emailIt, "Email an invoice that was made without emailing", "It goes on the client's portal and Inbox, and the automatic reminders start.", {
-    shows: async (ctx, a) => {
-      const l = await invoiceLines(ctx, a.invoiceId);
-      const to = l.find((x) => x.label === "Bill to")?.value;
-      return [...l, { label: "Sends", value: to ? `Invoice email with its pay link to ${to}` : "Nothing (it isn't here)" }];
-    },
-  }),
-  "invoices.voidInvoice": ask("money", invoices.voidInvoice, "Void an invoice", "It's voided in Stripe: it can't be paid any more. Money already paid isn't refunded (the owner refunds on the site).", {
-    onPage: true, shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Sends", value: "No email" }],
-  }),
-  // Dec 9 (Heston): a check, cash or a bank transfer. No money moves, but it can't be undone and a final invoice paid
-  // opens the final files to the client, so it's always an ask Heston confirms on the site.
-  "invoices.markPaidOutside": ask("money", invoices.markPaidOutside, "Mark a sent invoice as paid outside Stripe (check, cash, bank transfer)", "Stripe marks it paid and takes no payment. It can't be undone. No receipt is emailed, but being paid does what any paid invoice does (a final invoice opens the project's final files and tells the client).", {
-    onPage: true, shows: async (ctx, a) => {
-      const i = await get(ctx, "invoices", a.invoiceId);
-      const p = i?.projectId ? await get(ctx, "projects", i.projectId) : null;
-      return [...(await invoiceLines(ctx, a.invoiceId)),
-        ...(i ? [{ label: "Total", value: usd(i.totalCents) }, { label: "Already paid", value: usd(i.amountPaidCents) }, { label: "Recorded as paid now", value: usd(i.amountRemainingCents) }] : []),
-        { label: "Paid by", value: `${String(a.method ?? "")}, on ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` },
-        { label: "Reaches the client", value: [
-          "No receipt or payment email",
-          i?.kind === "final" && p ? `the final files of ${String(p.name ?? "the project")} open to them, with a “Final files ready” Inbox note (and the raw-footage offer email, if that's on and this is the first delivery)` : null,
-          i?.quiet ? "it shows on their Payments page (it was made without emailing)" : null,
-        ].filter(Boolean).join("; ") },
-      ];
-    },
-  }),
+  "invoices.emailIt": own("money", invoices.emailIt, "Email an invoice that was made without emailing", "/payments"),
+  "invoices.voidInvoice": own("money", invoices.voidInvoice, "Void an invoice", "/payments"),
+  "invoices.markPaidOutside": own("money", invoices.markPaidOutside, "Mark an invoice paid outside Stripe", "/payments"),
   // (Check with Stripe, for a record that's stuck waiting, is the site's own button: it reads Stripe, so it isn't a connector change.)
-  "invoices.editPaidOutside": ask("money", invoices.editPaidOutside, "Correct the day, method or note of a payment recorded outside Stripe", "The income moves to the corrected day in Overview and Reports. Nothing changes in Stripe and nothing is sent.", {
-    shows: async (ctx, a) => [...(await invoiceLines(ctx, a.invoiceId)), { label: "Becomes", value: `${String(a.method ?? "")}, paid ${String(a.paidOn ?? "")}${a.note ? ` (${String(a.note)})` : ""}` }, { label: "Sends", value: "Nothing" }],
-  }),
-  "invoiceReminders.setReminders": ask("money", invoiceReminders.setReminders, "Set the automatic invoice reminders", "", {
-    // Re-review L-d: the numbers as the site will keep them.
-    shows: async (_ctx, a) => {
-      const n = (x: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number(x) || 0)));
-      return [{ label: "Sends", value: a.on === true ? `From now on, on their own: a reminder email to each client with an open invoice ${n(a.beforeDays, 0, 30)} days before it's due, then every ${n(a.everyDays, 1, 60)} days once it's ${n(a.afterDays, 0, 30)} days overdue, up to ${n(a.stopAfter, 1, 12)} times` : "No more automatic reminders" }];
-    },
-  }),
-  "invoiceReminders.sendReminder": ask("money", invoiceReminders.sendReminder, "Email a reminder about an invoice", "The client gets a reminder with the pay link.", { shows: async (ctx, a) => invoiceLines(ctx, a.invoiceId) }),
+  "invoices.editPaidOutside": own("money", invoices.editPaidOutside, "Correct a payment recorded outside Stripe", "/payments"),
+  "invoiceReminders.setReminders": own("money", invoiceReminders.setReminders, "Set the automatic invoice reminders", "/settings/payments"),
+  "invoiceReminders.sendReminder": own("money", invoiceReminders.sendReminder, "Email a reminder about an invoice", "/payments"),
   "quotes.list": r("money", quotes.list, "Quotes"),
-  "quotes.get": { ...r("money", quotes.get, "One quote, who it went to, opens and answers (its links stay on the site)"), hide: ["link", "linkUrl", "ip", "userAgent"] },
+  "quotes.get": { ...r("money", quotes.get, "One quote, who it went to, opens and answers, and its links (for an email the owner sends; never send one yourself)"), hide: ["ip", "userAgent"] },
   "quotes.options": r("money", quotes.options, "Who and what a new quote can be for"),
   "quotes.save": c("money", quotes.save, "Make or change a draft quote (nothing is sent)"),
   "quotes.answerMove": c("money", quotes.answerMove, "Answer “Move the company to Quoted?”"),
   "quotes.later": c("money", quotes.later, "Put off a quote's question for later"),
   "quotes.stopLink": c("money", quotes.stopLink, "Turn off a quote's link for one person"),
   "quotes.deleteDraft": del("money", quotes.deleteDraft, "Delete a draft quote"),
-  "quotes.send": ask("money", quotes.send, "Send a quote", "Each person gets their own link to read and accept it.", { onPage: true, shows: quoteLines }),
+  "quotes.send": c("money", quotes.send, "Get a quote's link without emailing it (copyLink: true, nothing else), for an email the owner sends. The quote counts as sent and can be accepted from the link", { refuse: (a) => linkOnly(a, "quote") }),
   "quotes.newLink": ask("money", quotes.newLink, "Make a new link for a quote", "The old link stops; the new one opens the quote to anyone who has it."),
-  "quotes.voidQuote": ask("money", quotes.voidQuote, "Void a quote", "It can't be accepted any more; its page says it was voided."),
+  "quotes.voidQuote": own("money", quotes.voidQuote, "Void a quote", "/payments/quotes"),
+  // C-197: only Heston, on the site. Listed so Claude knows they're there and can send him to the page.
+  "subscriptions.start": own("money", subscriptions.start, "Start a client's subscription", "/payments/subscriptions"),
+  "subscriptions.changePlan": own("money", subscriptions.changePlan, "Change a subscription's plan", "/payments/subscriptions"),
+  "subscriptions.pause": own("money", subscriptions.pause, "Pause a subscription", "/payments/subscriptions"),
+  "subscriptions.resume": own("money", subscriptions.resume, "Resume a subscription", "/payments/subscriptions"),
+  "subscriptions.cancel": own("money", subscriptions.cancel, "Cancel a subscription", "/payments/subscriptions"),
+  "plans.save": own("money", plans.save, "Make or change a subscription plan and its price", "/payments/plans"),
+  "plans.setArchived": own("money", plans.setArchived, "Archive a subscription plan, or bring it back", "/payments/plans"),
+  "payments.connect": own("money", payments.connect, "Connect Stripe", "/settings/payments"),
+  "payments.disconnect": own("money", payments.disconnect, "Disconnect Stripe", "/settings/payments"),
+  "vendorPayouts.pay": own("money", vendorPayouts.pay, "Pay a vendor from the portal", "/vendors/payments"),
   "plans.list": r("money", plans.list, "Subscription plans"),
   "plans.get": r("money", plans.get, "One plan"),
   "subscriptions.list": r("money", subscriptions.list, "Subscriptions (starting, changing, pausing and cancelling them are the owner's own buttons on the site)"),
-  "subscriptions.get": { ...r("money", subscriptions.get, "One subscription (its link stays on the site)"), hide: ["link", "url", "hostedUrl"] },
+  "subscriptions.get": { ...r("money", subscriptions.get, "One subscription, and its link (for an email the owner sends; never send it yourself)"), hide: ["hostedUrl"] },
   "subscriptions.failRules": r("money", subscriptions.failRules, "What happens when a subscription payment fails"),
   "payments.settings": r("money", payments.settings, "Whether Stripe is connected and ready (never its keys)"),
   "vendorPayments.list": r("money", vendorPayments.list, "Vendor invoices"),
   "vendorPayments.get": { ...r("money", vendorPayments.get, "One vendor invoice"), hide: ["address"] },
   "vendorPayments.totals1099": { ...r("money", vendorPayments.totals1099, "Each vendor's total paid this year, and whether a W-9 is on file (never the W-9 or the 1099 address)"), hide: ["address"] },
-  "vendorPayments.approve": ask("money", vendorPayments.approve, "Approve a vendor's invoice", "It goes in the project's Ledger as a cost.", { shows: (ctx, a) => vendorInvoiceLines(ctx, a, "Email saying it was approved") }),
-  "vendorPayments.decline": ask("money", vendorPayments.decline, "Decline a vendor's invoice", "", { shows: (ctx, a) => vendorInvoiceLines(ctx, a, "Email saying it was declined") }),
-  "vendorPayments.markPaid": ask("money", vendorPayments.markPaid, "Record that a vendor was paid (another way: no money moves here)", "It's recorded as paid and counts toward their 1099 total.", { shows: (ctx, a) => vendorInvoiceLines(ctx, a, "Email saying it was paid") }),
+  "vendorPayments.approve": own("money", vendorPayments.approve, "Approve a vendor's invoice", "/vendors/payments"),
+  "vendorPayments.decline": own("money", vendorPayments.decline, "Decline a vendor's invoice", "/vendors/payments"),
+  "vendorPayments.markPaid": own("money", vendorPayments.markPaid, "Record that a vendor was paid", "/vendors/payments"),
   "vendorPayouts.status": r("money", vendorPayouts.status, "Whether Pay in portal is set up (paying is the owner's own button)"),
   "vendorPayouts.forInvoice": r("money", vendorPayouts.forInvoice, "Whether a vendor invoice can be paid in the portal"),
-  "vendorPayouts.askSetup": ask("money", vendorPayouts.askSetup, "Ask a vendor to set up direct deposit", "The vendor gets an email asking them to add their bank on Stripe's form."),
+  "vendorPayouts.askSetup": own("money", vendorPayouts.askSetup, "Ask a vendor to set up direct deposit", "/vendors/payments"),
   "reports.page": r("money", reports.page, "Reports: revenue, profit by project, outstanding, lead to job, vendor costs"),
   "reports.widgets": r("money", reports.widgets, "The Dashboard's money tiles"),
   "footage.settings": r("money", footage.settings, "Raw footage storage: the offer and its price"),
   "footage.forProject": r("money", footage.forProject, "A project's raw footage storage"),
   "footage.recordDrive": c("money", footage.recordDrive, "Record that the client is sending a hard drive"),
-  "footage.stop": ask("money", footage.stop, "Stop a project's raw footage storage", "A paid storage plan ends: no renewal is drafted, and it leaves the client's page."),
-  "footage.markDone": ask("money", footage.markDone, "Mark the raw footage deleted or moved", "Once it's marked, a late storage payment can only be refunded, not kept."),
-  "footage.reinstate": ask("money", footage.reinstate, "A storage invoice paid late: keep the payment and the footage for a year", "The client's card says it's kept until the new date."),
-  "footage.dismissLatePaid": ask("money", footage.dismissLatePaid, "A storage invoice paid late: mark it to refund (the owner refunds on the site)", "Closing it takes away the reminder that a refund is owed."),
-  "delivery.setTerm": ask("money", delivery.setTerm, "Change how long a delivery is kept and its renewal price", "A later date can open an ended delivery again; a date within 30 days can show the client the renewal offer; an earlier one ends it sooner; the price is what the client sees."),
-  "delivery.renewal": ask("money", delivery.renewal, "Choose what happens when a delivery's year ends", "Offering a renewal tells the client, with Renew and pay in their portal."),
-  "delivery.renewed": ask("money", delivery.renewed, "Mark a delivery renewed", "It's kept another year (and opens again if it had ended), whether or not it was paid."),
+  "footage.stop": own("money", footage.stop, "Stop a project's raw footage storage", "/projects"),
+  "footage.markDone": own("money", footage.markDone, "Mark the raw footage deleted or moved", "/projects"),
+  "footage.reinstate": own("money", footage.reinstate, "Keep a storage payment that came late", "/projects"),
+  "footage.dismissLatePaid": own("money", footage.dismissLatePaid, "Mark a late storage payment to refund", "/projects"),
+  "delivery.setTerm": own("money", delivery.setTerm, "Change how long a delivery is kept and its renewal price", "/delivery"),
+  "delivery.renewal": own("money", delivery.renewal, "Choose what happens when a delivery's year ends", "/delivery"),
+  "delivery.renewed": own("money", delivery.renewed, "Mark a delivery renewed", "/delivery"),
 
   // ---- sales (pipeline, follow-ups, estimates, ledger, proposals) ----
   "crm.board": r("sales", crm.board, "The pipeline"),
@@ -773,15 +663,14 @@ export const ACTIONS: Record<string, Entry> = {
   "crm.linkProject": c("sales", crm.linkProject, "Link a deal to its project"),
   "crm.closeDeal": c("sales", crm.closeDeal, "Close a deal (won or lost)"),
   "crm.addFollowUp": c("sales", crm.addFollowUp, "Add a follow-up"),
-  "crm.doneFollowUp": c("sales", crm.doneFollowUp, "Mark a follow-up done (removing one, or confirming Claude's draft, is an ask)", {
-    askWhen: (a) => (a.remove === true ? "It deletes the follow-up." : a.confirm === true ? "A follow-up Claude drafted counts once the owner confirms it." : null),
+  "crm.doneFollowUp": c("sales", crm.doneFollowUp, "Mark a follow-up done, or confirm a drafted one (removing one is an ask)", {
+    askWhen: (a) => (a.remove === true ? "It deletes the follow-up." : null),
   }),
   "crm.saveEstimate": c("sales", crm.saveEstimate, "Save an estimate (the first one for a lead with no company is an ask)", { outside: leadFiling }),
-  // 8c review L3 (D67): a ledger entry from Claude counts only once Heston confirms it.
-  "crm.logEntry": ask("sales", crm.logEntry, "Log hours or a cost in a project's ledger", "It counts in the project's profit at once."),
-  "crm.entryAction": ask("sales", crm.entryAction, "Confirm or remove a draft ledger entry", "A draft entry counts only once the owner confirms it."),
+  "crm.logEntry": c("sales", crm.logEntry, "Log hours or a cost in a project's ledger (it counts in the project's profit at once)"),
+  "crm.entryAction": c("sales", crm.entryAction, "Confirm or remove a draft ledger entry", { askWhen: (a) => (a.action === "remove" ? "It deletes the entry." : null) }),
   "proposals.list": r("sales", proposals.list, "Proposals"),
-  "proposals.get": { ...r("sales", proposals.get, "One proposal, who it went to, opens and answers (its links stay on the site)"), hide: ["link", "linkUrl", "ip", "userAgent"] },
+  "proposals.get": { ...r("sales", proposals.get, "One proposal, who it went to, opens and answers, and its links (for an email the owner sends; never send one yourself)"), hide: ["ip", "userAgent"] },
   "proposals.templates": r("sales", proposals.templates, "Proposal templates"),
   "proposals.questionnaire": r("sales", proposals.questionnaire, "The proposal questionnaire"),
   "proposals.forCompany": r("sales", proposals.forCompany, "A company's proposals and quotes"),
@@ -802,7 +691,7 @@ export const ACTIONS: Record<string, Entry> = {
   "proposals.saveQuestionnaire": c("sales", proposals.saveQuestionnaire, "Change the questionnaire's questions"),
   "proposals.newLink": ask("sales", proposals.newLink, "Make a new link for a proposal", "The old link stops; the new one opens the proposal to anyone who has it."),
   "proposals.setLinkExpiry": ask("sales", proposals.setLinkExpiry, "Change when a proposal's links stop working", "A later date, or none, lets everyone who has a link read it again."),
-  "proposals.withdraw": ask("sales", proposals.withdraw, "Withdraw a proposal", "Its page says it was withdrawn."),
+  "proposals.withdraw": own("sales", proposals.withdraw, "Withdraw a proposal", "/proposals"),
   "proposals.resetQuestionnaire": del("sales", proposals.resetQuestionnaire, "Put the questionnaire back to the starting set"),
   "proposals.deleteDraft": del("sales", proposals.deleteDraft, "Delete a draft proposal"),
 
@@ -866,8 +755,13 @@ export const ACTIONS: Record<string, Entry> = {
   "fileRequests.create": c("clients", fileRequests.create, "Make a file request with no project yet (one for a project is an ask)", { askWhen: (a) => (typeof a.projectId === "string" && a.projectId ? "A file request for a project opens the upload page to its people, and its reminders email them." : null) }),
   "fileRequests.setStatus": c("clients", fileRequests.setStatus, "Close a file request (reopening is an ask)", { askWhen: (a) => (a.status === "open" ? "Reopening a file request opens its upload page again and restarts its reminders." : null) }),
   "fileRequests.sendDraft": ask("clients", fileRequests.sendDraft, "Send a file request", "The client gets the upload link."),
-  "proposals.send": ask("sales", proposals.send, "Send a proposal again, or to more people", "Each person gets their own link to read and accept it.", { onPage: true, refuse: noFile, shows: proposalSend }),
-  "briefings.share": ask("crew", briefings.share, "Share a briefing with more people", "Each person gets their own link to read it.", { onPage: true, refuse: noFile, shows: briefingSend }),
+  "proposals.send": c("sales", proposals.send, "Get the link of a proposal that has already been sent (copyLink: true, nothing else), for an email the owner sends", {
+    refuse: (a) => linkOnly(a, "proposal"),
+    ownerWhen: async (ctx, a) => { const p = await get(ctx, "proposals", a.proposalId); return p && p.status !== "sent" ? "The first send makes the proposal's PDF in the owner's browser, so they send it from its page on the site." : null; },
+  }),
+  "briefings.share": ask("crew", briefings.share, "Share a briefing with more people", "Each person gets their own link to read it.", { refuse: noFile, shows: briefingSend }),
+  "inbox.sendNote": ask("clients", inbox.sendNote, "Send a drafted note to a client's Inbox (and email)", "It posts to every person it's for with portal access."),
+  "library.setVersionDescription": ask("projects", library.setVersionDescription, "Say what changed in a version", "It shows on share links to the video, and in the next “new cut” emails."),
   "pageText.get": r("creative", pageText.get, "A creative doc's or briefing's text, as page markdown"),
   "pageText.write": c("creative", pageText.write, "Write a creative doc's or briefing's text (page markdown; the shared copy changes only when the owner shares again; a new title on a shared one is an ask)", { outside: sharedTitle }),
 
@@ -884,10 +778,10 @@ export const ACTIONS: Record<string, Entry> = {
   "brandKit.removeFile": del("settings", brandKit.removeFile, "Take a file out of the brand kit"),
   "crm.saveRates": c("settings", crm.saveRates, "Change the pricing model (rates, discounts, formula)"),
   "delivery.settings": r("settings", delivery.settings, "Delivery's term and price"),
-  "delivery.saveSettings": ask("settings", delivery.saveSettings, "Change Delivery's term, price, renewal offer and reminders", "Clients see the price and renewal offer at once; reminders post to their Inbox on their own."),
-  "footage.saveSettings": ask("settings", footage.saveSettings, "Change the raw footage offer and its price", "The offer and price go to clients from then on."),
-  "subscriptions.setFailRule": ask("settings", subscriptions.setFailRule, "Choose what happens when a subscription payment fails for good", "Cancelling ends a client's subscription without asking you each time."),
-  "subscriptions.setClientFailRule": ask("settings", subscriptions.setClientFailRule, "Choose what happens for one client when their subscription payment fails", "Cancelling ends their subscription without asking you each time."),
+  "delivery.saveSettings": own("settings", delivery.saveSettings, "Change Delivery's term, price, renewal offer and reminders", "/settings/delivery"),
+  "footage.saveSettings": own("settings", footage.saveSettings, "Change the raw footage offer and its price", "/settings/delivery"),
+  "subscriptions.setFailRule": own("settings", subscriptions.setFailRule, "Choose what happens when a subscription payment fails for good", "/settings/payments"),
+  "subscriptions.setClientFailRule": own("settings", subscriptions.setClientFailRule, "Choose what happens for one client when their subscription payment fails", "/payments/subscriptions"),
   "notifications.owner": r("settings", notifications.owner, "Which emails the owner gets"),
   "notifications.setOwner": c("settings", notifications.setOwner, "Turn one of the owner's emails on (turning one off is an ask)", { askWhen: (a) => (a.on === false ? "The owner stops getting that email." : null) }),
   "prefs.mine": r("settings", prefs.mine, "The menu order, Dashboard cards and other choices"),
@@ -943,8 +837,8 @@ export const AREAS: Record<Area, string> = {
   work: "Work: tasks, to-do lists, templates",
   creative: "Creative planning: creative docs and their text (pageText), canvases and mood boards, brand kits",
   delivery: "Delivery: folders, albums, files, publishing",
-  money: "Money: invoices (drafts; sending and voiding ask), quotes, plans and subscriptions (read), vendor invoices, reports, raw footage storage. Claude never pays, charges or refunds: the owner does that on the site",
-  sales: "Sales: the pipeline, follow-ups, estimates, the job ledger, proposals (a first send is on the site; sending again or to more people asks)",
+  money: "Money: invoices and quotes (made, with their links, never sent), plans and subscriptions (read), vendor invoices, reports, raw footage storage. Sending, reminding, voiding, marking paid, paying, charging, refunding, subscriptions and prices are the owner's own, on the site",
+  sales: "Sales: the pipeline, follow-ups, estimates, the job ledger, proposals (written here; only the owner sends them)",
   clients: "Clients: their people and portal invites, messages, booking calls, testimonials, review links, kickoff briefs, file requests",
   settings: "Settings: the business, brand kit, pricing, Delivery and storage offers, notifications, menu and Dashboard, calendar, team and roles, help guides (never sign-in, passwords, connector keys, exports or deleting the business)",
   home: "Home: the Dashboard, Needs you, overviews, activity, the Activity log, notifications",

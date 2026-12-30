@@ -289,16 +289,17 @@ describe("WP Notes (M1)", () => {
   });
 
   // ---- what the independent review found (Dec 22) ----
-  test("M1-R1 a private note's id in some other text never brings out its name, on the Confirm page or in Activity", async () => {
+  test("M1-R1 a private note's id in some other text never brings out its name, in a try-out, an answer or Activity", async () => {
     const w = await world();
     const pat = await teamUser(w, "pat@wranglerproductions.com", ["notes", "projects"]);
     const id = await note(pat, "Raise talk: asking for 90k", "x");
     const taskId = await w.heston.mutation(api.work.create, { title: "Plain task" });
-    const payload = JSON.stringify({ args: { taskId, title: id, audience: "client" }, outbound: [] });
-    const r = await w.t.mutation(internal.confirm.request, { asBusiness: w.A, kind: "site", targetId: "work.update|abc", said: "yes go ahead", payload } as never);
-    const kept = await w.t.run(async (ctx) => [await ctx.db.query("pendingActions").collect(), await ctx.db.query("auditLog").collect()]);
-    expect(JSON.stringify([r, kept])).toContain("Plain task");
-    expect(JSON.stringify([r, kept])).not.toContain("Raise talk");
+    const act = (dry: boolean) => w.t.mutation(internal.siteRun.act, { asBusiness: w.A, action: "work.update", said: "yes go ahead", dry, args: { taskId, title: id } } as never);
+    const tried = await act(true).then(JSON.stringify, (e) => JSON.stringify(e.data ?? e.message));
+    const done = await act(false).then(JSON.stringify, (e) => JSON.stringify(e.data ?? e.message));
+    const kept = await w.t.run(async (ctx) => await ctx.db.query("auditLog").collect());
+    expect(JSON.stringify(kept)).toMatch(/The owner said/);
+    expect(JSON.stringify([tried, done, kept])).not.toContain("Raise talk");
   });
 
   test("M1-R2 nothing kept is ever cut inside an emoji", async () => {

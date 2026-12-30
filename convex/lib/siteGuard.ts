@@ -2,13 +2,17 @@
 // made by Claude goes through exactly the checks, privacy rules and side effects Heston's own click does. Around every
 // such run sits a guard that sees everything the run would send to someone: a scheduled email or message job, an Inbox
 // post, a review or portal invite, a calendar invite. Claude's direct changes may send nothing (the run is undone and
-// Claude is told to ask); Claude's asks are tried once first (undone), and what they would send is what the Confirm page
-// shows; Heston's Confirm then runs it for real and refuses if it would now reach anyone different.
+// Claude is told what it would have sent); what Heston asks for in the chat goes at once.
+// C-197 (Heston, Dec 28): whoever asked, nothing about money leaves through here. An email about a contract, an invoice,
+// a quote, a proposal or a payment is refused, and so is anything holding a link to one (lib/moneyGuard.ts). A job this
+// file doesn't know is refused too, so a new kind of email can't slip out before someone has said which kind it is.
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { portalPeople } from "../projects";
+import { BUSINESS_TABLES } from "./tenancy";
+import { MONEY_REFUSED, moneyLinkInAny, paperIn } from "./moneyGuard";
 
 // ---------------- what a run sends ----------------
 
@@ -20,7 +24,23 @@ const QUIET_JOBS = new Set(["calendarSync:push", "calendarSync:pushDates", "cale
   "delivery:sweep", "deliveryMedia:settle", "deliveryMedia:large", // clearing up after files taken off a delivery; the small pictures of new ones
   "taskReminders:runDue", // the reminder job, a little early: only the team's own reminders, never a client's or vendor's
   "stills:cleanup", // a deleted video's stills and stream files: tidying, sends nothing
-  "testimonials:saveToDropbox"]); // a copy for Heston's own vault
+  "testimonials:saveToDropbox", // a copy for Heston's own vault
+  // C-197: the rest of the site. Clearing up, the owner's own copies of things, and readings that reach nobody.
+  "boards:dropEvents", "workNotes:dropGone", "meetings:dropGone", "mktFiles:dropGone", "pictures:emptied", "pictures:unlinked", "sign:deletePreview",
+  "dropbox:sync", "dropbox:importFile", "dropbox:repathMore", "dropbox:revokeLink", "dropbox:revokeForVersion", "dropboxOut:makeAll", "dropboxOut:push",
+  "reviewFiles:copy", "reviewFiles:startScrub", "reviewFiles:pollScrub", "transcribe:run", "waveform:run", "linkPreview:look", "linkPreview:small", "downloads:purgeShare",
+  "uploads:countFrames", "uploads:leftBehind", "uploads:poll", "uploads:refreshHeights", "uploads:stageCheck",
+  "calendarSync:sweep", "calendarSync:dropZoomMeeting", "calendarAccounts:pull", "calendarAccounts:push", "calendarAccounts:sweep", "budgetBank:settle",
+  "proposals:expiryTick", "calls:readBusy", "wsArchive:archivePending"]);
+
+/** C-197: emails that are about money. Only Heston sends these, whatever starts them: the connector is refused. */
+export const MONEY_JOBS = new Set(["invoicePay:sendInvoiceEmail", "invoicePay:sync", "invoiceReminders:sendReminderEmail", "invoiceReminders:sendReceipt", "invoiceReminders:sendFailed",
+  "subscriptions:sendCancelled", "subscriptions:sendStartedEmail", "subscriptions:onFailed", "subscriptions:sync", "subscriptions:importInvoice", "taxId:tidyLater", "payments:ensureDomain", "payments:refreshFor",
+  "vendorPayments:mailApproved", "vendorPayments:mailDeclined", "vendorPayments:mailPaid", "vendorPayouts:mailOwner", "vendorPayouts:mailSetup", "vendorPayouts:mailVendorPaid", "vendorPayouts:mailVendorReturned",
+  "footage:mailOffer", "footage:mailOwner", "footage:mailEnded", "footage:mailLatePaid", "footage:mailUnpaid", "quotes:tellOwner", "proposals:tellOwner",
+  "signing:emailInvite", "signing:notifyOwner", "signCopies:email", "signDone:finish"]);
+/** The same by the kind an email is logged as (invoicePay.claimEmail), for one sent from inside an action. */
+export const MONEY_MAIL = /quote|proposal|invoice|receipt|subscription|pay(ment|out)|paid|footage|sign(ing|ature|ed)|contract/i;
 
 const JOB_NAMES: Record<string, string> = {
   "callSheets:mail": "Call sheet email",
@@ -32,14 +52,77 @@ const JOB_NAMES: Record<string, string> = {
   "vendorPayments:mailApproved": "Email to the vendor: invoice approved", "vendorPayments:mailDeclined": "Email to the vendor: invoice declined",
   "vendorPayments:mailPaid": "Email to the vendor: invoice paid", "vendorPayouts:mailSetup": "Email asking the vendor to set up direct deposit",
   "invoiceReminders:sendReminderEmail": "Invoice reminder email", "invoicePay:sendInvoiceEmail": "Invoice email", "messages:notify": "Email about the message", "calendar:resync": "Every shoot copied to the newly picked calendar", "footage:mailOffer": "Raw footage offer email",
+  "team:inviteMail": "Team invite email", "briefs:mail": "Kickoff brief email", "briefs:mailOwner": "Email to the owner about a brief", "fileRequests:mail": "File request email", "fileRequests:mailOwner": "Email to the owner about files",
+  "emails:noteEmails": "Email about the Inbox note", "emails:ownerAlert": "Email to the owner about a note", "slack:newNotes": "Slack message about new notes", "slack:versionReady": "Slack message about a new cut",
+  "calls:mail": "Booking call email", "calls:confirm": "Booking call confirmation", "calls:confirmMove": "Booking call moved", "calls:dropEvent": "Booking call taken off the calendar", "calls:expire": "Booking call let go",
+  "channelAlerts:hear": "Alert about the message to the people in it", "channelAlerts:ring": "Alert about the message to the people in it", "channelAlerts:mail": "Email about the message",
+  "mktThreads:step": "Email blast", "mktThreads:watch": "Email blast", "publishRun:step": "Post to social media", "publish:again": "Post to social media", "publish:tell": "Alert about a post", "push:send": "Phone alert",
+  "clientOnboard:mailOwner": "Email to the owner about a client", "testimonials:mailOwner": "Email to the owner about a testimonial", "downloads:notify": "Email to the owner about downloads",
+  "vendorPortal:mailOwner": "Email to the owner about a vendor", "vendorPortal:mailAccepted": "Email to the owner about a booking",
 };
+export const JOB_KNOWN = (name: string) => QUIET_JOBS.has(name) || MONEY_JOBS.has(name) || name in JOB_NAMES || name === "calendar:syncShoot";
+/** Something only Heston does: the run is undone and Claude is told so. */
+export const ownerOnly = (why: string) => new ConvexError({ ownerOnly: true, why });
+
 
 /** Tables whose new rows reach someone: their Inbox, an invite, a link with access. */
 const REACHING_TABLES: Record<string, string> = {
   inboxItems: "Inbox post", shareMembers: "Review access", shares: "Review link", invites: "Portal invite", teamInvites: "Team invite",
   businessInvites: "Business invite", macDownloadPeople: "Mac download invite", emailLog: "Email", canvasPeople: "Canvas shared with a person", offerRecipients: "Quote or proposal sent",
   briefingRecipients: "Briefing sent", guestPasses: "Call sheet guest login", messages: "Message", deliveryLinks: "Delivery link",
+  channelMessages: "Message in a channel", channelMembers: "Added to a channel", mktBlastSends: "Email blast", postSends: "Post to social media", pictureLinks: "Pictures link", projectTeam: "Added to a project", notes: "Review note",
 };
+
+/** Records whose own words go out when they're sent or shared: read for money links before anything leaves. */
+const WORDS_TABLES = new Set(["inboxNotes", "messages", "briefings", "creativeDocs", "wsBuilds", "callSheets", "fileRequests", "briefs", "canvases", "shoots", "vendorBookings", "tasks", "channelMessages", "posts", "postBodies",
+  "mktBlasts", "mktIdeas", "mktArticles", "mktArticleBodies", "mktPackets", "workNotes", "workNoteBodies", "meetings", "meetingBodies", "calendarEvents", "deliveries", "deliveryItems", "brandKits", "versions", "videos", "placeLinks", "links", "listTemplates", "taskTemplates", "todoLists"]);
+/** Where a record keeps its words when they aren't on it. */
+const BODIES: Array<[string, string, string]> = [["posts", "postBodies", "by_post"], ["mktArticles", "mktArticleBodies", "by_article"], ["workNotes", "workNoteBodies", "by_note"], ["meetings", "meetingBodies", "by_meeting"]];
+
+/** Whether anything here, or in the records it names, holds a money link or a document nobody can read from here.
+ *  Called before anything the connector does reaches someone. */
+export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown): Promise<string | null> {
+  const direct = moneyLinkInAny(x);
+  if (direct) return direct;
+  const paper = paperIn(x);
+  if (paper) return `a document (${paper}) that could be a contract or an invoice`;
+  const mine = (ctx as { actFor?: Id<"businesses"> }).actFor; // another business's record is never looked into (the site function refuses it)
+  const seen = new Set<string>(), queue: Array<[string, number]> = [];
+  const collect = (y: unknown, level: number, depth = 0): void => {
+    if (depth > 8 || y === null || y === undefined) return;
+    if (typeof y === "string") { if (/^[a-z0-9]{20,40}$/.test(y) && !seen.has(y)) { seen.add(y); queue.push([y, level]); } return; }
+    if (Array.isArray(y)) y.forEach((z) => collect(z, level, depth + 1));
+    else if (typeof y === "object") Object.values(y).forEach((z) => collect(z, level, depth + 1));
+  };
+  collect(x, 0);
+  for (let n = 0; queue.length; n++) {
+    if (n >= 400) return "more records than can be checked for contracts and pay links"; // never waved through unread
+    const [id, level] = queue.shift()!;
+    const file = ctx.db.system.normalizeId("_storage", id);
+    if (file) {
+      const meta = await ctx.db.system.get(file);
+      if (meta && paperIn({ storageId: id, type: meta.contentType ?? "" })) return "a document (a PDF or office file) that could be a contract or an invoice";
+      if (meta) continue;
+    }
+    for (const t of BUSINESS_TABLES) {
+      const nid = ctx.db.normalizeId(t as never, id);
+      if (!nid) continue;
+      if (!WORDS_TABLES.has(t)) break;
+      const d = (await ctx.db.get(nid)) as Record<string, unknown> | null;
+      if (!d || (mine && d.businessId !== mine)) break;
+      const hit = moneyLinkInAny(d);
+      if (hit) return hit;
+      for (const [of, body, index] of BODIES) if (of === t) {
+        const rows = await (ctx.db.query(body as never) as unknown as { withIndex: (i: string, f: (q: { eq: (k: string, v: unknown) => unknown }) => unknown) => { collect: () => Promise<unknown[]> } }).withIndex(index, (q) => q.eq(index.slice(3) + "Id", nid)).collect();
+        const inBody = moneyLinkInAny(rows);
+        if (inBody) return inBody;
+      }
+      if (level < 1) collect([d.buildId, d.noteId, d.docId], level + 1); // its page's text
+      break;
+    }
+  }
+  return null;
+}
 
 const EMAIL = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 
@@ -76,7 +159,6 @@ export function summarize(list: Outbound[]): Outbound[] {
   for (const o of list) { const s = by.get(o.what) ?? new Set<string>(); for (const t of o.to) s.add(t); by.set(o.what, s); }
   return [...by.entries()].map(([what, s]) => ({ what, to: [...s].sort() })).sort((a, b) => a.what.localeCompare(b.what));
 }
-export const sameReach = (a: Outbound[], b: Outbound[]) => JSON.stringify(summarize(a)) === JSON.stringify(summarize(b));
 
 /**
  * A context whose scheduler and database note everything that would reach someone. The run itself goes ahead as usual;
@@ -104,6 +186,8 @@ async function shootInvitees(ctx: MutationCtx, shootId: string): Promise<string[
 
 export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
   const note = (what: string, payload: unknown) => seen.push({ what, to: [...peopleIn(payload)] });
+  // C-197: what goes out is read for money links first; one that holds any is refused, and the whole run is undone.
+  const check = async (payload: unknown) => { const hit = await moneyIn(ctx, payload); if (hit) throw ownerOnly(MONEY_REFUSED(hit)); };
   const idsIn = (x: unknown, out: string[] = [], depth = 0): string[] => {
     if (depth > 4 || out.length > 20) return out;
     if (typeof x === "string") out.push(x);
@@ -115,6 +199,8 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
     let name = "";
     try { name = getFunctionName(f as never); } catch { name = "a job"; }
     if (QUIET_JOBS.has(name)) return;
+    if (MONEY_JOBS.has(name)) throw ownerOnly(`This would send ${JOB_NAMES[name] ? `the ${JOB_NAMES[name].toLowerCase()}` : "something about a contract or a payment"}. Only the owner sends contracts, invoices, quotes, proposals and anything to do with paying.`);
+    if (!JOB_KNOWN(name)) throw ownerOnly("The connector doesn't know what this would send, so it isn't done here.");
     // Review M5: a shoot's calendar sync with invites works out its guests later; work them out now, as it will.
     if (name === "calendar:syncShoot") {
       const sa = a as { shootId?: string; sendUpdates?: string };
@@ -123,6 +209,7 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
       if (to.length) seen.push({ what: "Calendar invite from Google", to });
       return;
     }
+    await check(a);
     const people = peopleIn(a);
     for (const id of idsIn(a)) for (const t of PEOPLE_TABLES) {
       if (!ctx.db.normalizeId(t, id)) continue;
@@ -150,6 +237,9 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
       if (prop === "insert") return async (table: string, doc: Record<string, unknown>) => {
         // A call-sheet guest's pass is made when they're added and reaches them only once the sheet is sent to them.
         // A message row names its sender, not who it reaches (messages.send's own page lists them, 8d review M1).
+        if (table === "offerRecipients" && Number(doc.sentAt) > Date.now() - 60_000) throw ownerOnly("This would send a quote or a proposal. Only the owner sends those.");
+        if (table === "emailLog" && MONEY_MAIL.test(String(doc.kind ?? ""))) throw ownerOnly("This would send an email about a contract or a payment. Only the owner sends those.");
+        if (REACHING_TABLES[table] && table !== "guestPasses") await check(doc);
         if (REACHING_TABLES[table] && !(table === "guestPasses" && !doc.sentAt)) note(REACHING_TABLES[table], table === "messages" ? {} : doc);
         if (table === "calendarEvents") calendarInvite(doc);
         return t.insert(table as never, doc as never);
@@ -248,17 +338,6 @@ export function argsProblem(v: VJson, x: unknown, at = "args", isId?: (table: st
     }
     default: return `${at} can't be checked`;
   }
-}
-
-/** The tables of the ids this validator takes, with the paths to them (for showing names on the Confirm page). */
-export function idPaths(v: VJson, x: unknown, path: string[] = [], out: Array<{ table: string; id: string }> = []) {
-  if (x === undefined || x === null || out.length > 40) return out;
-  if (v.type === "id" && typeof x === "string") out.push({ table: v.tableName!, id: x });
-  else if (v.type === "array" && Array.isArray(x)) x.forEach((y) => idPaths(v.value as VJson, y, path, out));
-  else if (v.type === "object" && typeof x === "object") {
-    for (const [k, f] of Object.entries(v.value as Record<string, { fieldType: VJson }>)) idPaths(f.fieldType, (x as Record<string, unknown>)[k], [...path, k], out);
-  } else if (v.type === "union") for (const o of v.value as VJson[]) if (!argsProblem(o, x)) { idPaths(o, x, path, out); break; }
-  return out;
 }
 
 /** Plain JSON Schema for Claude, from the validator. */

@@ -26,7 +26,6 @@ export function needLine(n: any): string {
     case "notes": return `${n.who} left ${plural(n.count ?? 1, "note")}`;
     case "doc": return `${n.title ?? n.label} is waiting on ${(n.waitingOn ?? []).join(", ")}`;
     case "draft": return `Draft note: ${n.title}`;
-    case "request": return `Claude asked to ${n.what} ${n.title}`;
     case "quote": return `${n.who} ${n.what} quote ${n.number}`;
     case "proposal": return `${n.who} ${n.what} proposal ${n.number}`;
     case "vendorInvoice": return `${n.vendor} sent invoice ${n.number}`;

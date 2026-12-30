@@ -249,10 +249,10 @@ describe("WP Meetings (M2)", () => {
     const said = JSON.stringify(await w.t.query(internal.siteRun.read, { asBusiness: w.A, action: "work.get", args: { taskId } } as never));
     expect(said).toContain("Ask"); expect(said).not.toContain("Raise talk"); expect(said).not.toContain(id);
     expect(Object.keys(ACTIONS).filter((k) => k.startsWith("meetings."))).toEqual([]);
-    const r = await w.t.mutation(internal.confirm.request, { asBusiness: w.A, kind: "site", targetId: "work.update|abc", said: "yes go ahead", payload: JSON.stringify({ args: { taskId, title: id }, outbound: [] }) } as never);
-    expect(JSON.stringify([r, await w.t.run(async (ctx) => await ctx.db.query("pendingActions").collect())])).not.toContain("Raise talk");
+    const act = (dry: boolean) => w.t.mutation(internal.siteRun.act, { asBusiness: w.A, action: "work.update", said: "yes go ahead", dry, args: { taskId, title: id, audience: "client" } } as never);
+    const tried = await act(true).then(JSON.stringify, (e) => JSON.stringify(e.data ?? e.message)); expect(tried).not.toContain("Raise talk");
     await pat.mutation(api.meetings.remove, { meetingId: id }); await pat.mutation(api.meetings.remove, { meetingId: team });
-    expect((await w.t.run(async (ctx) => await ctx.db.query("auditLog").collect())).map((a) => a.text).filter((x) => !x.startsWith("asked the owner"))).toEqual(["deleted the meeting Shared"]);
+    expect((await w.t.run(async (ctx) => await ctx.db.query("auditLog").collect())).map((a) => a.text)).toEqual(["deleted the meeting Shared"]);
     expect(await w.t.run(async (ctx) => [!!(await ctx.db.system.get(file)), (await ctx.db.get(taskId as Id<"tasks">))!.meetingId ?? null])).toEqual([false, null]);
   });
 

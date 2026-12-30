@@ -1,0 +1,28 @@
+// C-197: a site function that is a Convex action (it talks to Stripe, or sends each email itself) runs in steps: its own
+// queries and mutations, each its own call. For the connector every one of those steps goes through siteRun.stepRead /
+// stepWrite, signed in as the business's owner and under the same guard as any other change (siteGuard.ts), so an action
+// can't send or reach what a mutation couldn't. Only the modules here can be stepped into; anything else is refused.
+import * as briefings from "../briefings";
+import * as appDevices from "../appDevices";
+import * as bell from "../bell";
+import * as emails from "../emails";
+import * as invoicePay from "../invoicePay";
+import * as invoices from "../invoices";
+import * as mailGate from "../mailGate";
+import * as payments from "../payments";
+import * as products from "../products";
+import * as proposals from "../proposals";
+import * as quotes from "../quotes";
+import * as switcher from "../switcher";
+import * as taxId from "../taxId";
+import type { SiteFn } from "./siteActions";
+
+const MODULES: Record<string, Record<string, unknown>> = { appDevices, bell, briefings, emails, invoicePay, invoices, mailGate, payments, products, proposals, quotes, switcher, taxId };
+
+/** The registered function called "module:name", or null when an action may not step into it from the connector. */
+export function stepFn(name: string): SiteFn | null {
+  const [m, f] = name.split(":");
+  const mod = m && Object.prototype.hasOwnProperty.call(MODULES, m) ? MODULES[m] : undefined;
+  const fn = mod && f && Object.prototype.hasOwnProperty.call(mod, f) ? (mod[f] as SiteFn) : undefined;
+  return fn && typeof fn._handler === "function" ? fn : null;
+}

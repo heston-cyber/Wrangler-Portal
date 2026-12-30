@@ -540,10 +540,10 @@ describe("Dec 9: paid outside Stripe", () => {
     }
     expect(calls.length).toBe(n);
     expect(await w.heston.query(api.invoices.get, { invoiceId: id })).toMatchObject({ status: "due", paidOutside: null });
-    // The connector can only ask: it's an ask on the Confirm page, never a direct change.
+    // C-197: never through the connector: only the owner marks an invoice paid, on its page.
     const { ACTIONS } = await import("../convex/lib/siteActions");
-    expect(ACTIONS["invoices.markPaidOutside"]).toMatchObject({ mode: "ask", area: "money" });
-    expect(ACTIONS["invoices.editPaidOutside"]).toMatchObject({ mode: "ask", area: "money" });
+    expect(ACTIONS["invoices.markPaidOutside"]).toMatchObject({ mode: "owner", area: "money" });
+    expect(ACTIONS["invoices.editPaidOutside"]).toMatchObject({ mode: "owner", area: "money" });
   });
 });
 
@@ -626,6 +626,6 @@ describe("Dec 9: invoices recorded from outside the portal", () => {
     expect((await w.heston.query(api.pastInvoices.list, { clientId: w.harbor }))[0].totalCents).toBe(515000);
     const { ACTIONS } = await import("../convex/lib/siteActions");
     expect(ACTIONS["pastInvoices.remove"]).toMatchObject({ mode: "delete" });
-    expect(ACTIONS["pastInvoices.save"]).toMatchObject({ mode: "ask", area: "money" }); // recording money received asks, as a vendor payment does
+    expect(ACTIONS["pastInvoices.save"]).toMatchObject({ mode: "owner", area: "money" }); // recording money received asks, as a vendor payment does
   });
 });

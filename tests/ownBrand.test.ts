@@ -225,7 +225,7 @@ describe("T-6b.5 the connector is the same for every business", () => {
     const theirs = [await x.mcp(kb, "server/discover"), await x.mcp(kb, "tools/list"), await call(kb, "guide"), await call(kb, "site_actions"),
       await call(kb, "send_client_note", { note_id: "nope" }), await call(kb, "site_change", { action: "messages.send", args: {} }), await call(kb, "list_documents")];
     for (const body of theirs) expect(body).not.toMatch(WRANGLER);
-    expect(theirs[4]).toContain("Ask the owner first");
+    expect(theirs[4]).toContain("Only when the owner asked for it");
     const rules = (body: string) => JSON.parse(body).result.instructions as string;
     expect(rules(theirs[0]).split("\n")[0]).toBe('This key is for Storyline Creative. Its owner is Maya Ortiz. "The owner" below means that person.');
     const ours = [await x.mcp(ka, "server/discover"), await x.mcp(ka, "tools/list"), await call(ka, "guide")];
@@ -243,7 +243,7 @@ describe("T-6b.5 the connector is the same for every business", () => {
     const send = async (args: Record<string, unknown>) => x.mcp(key, "tools/call", { name: "send_client_note", arguments: { note_id: "nope", ...args } });
     expect(await x.mcp(key, "tools/list")).toContain("owner_ok");
     expect(await x.mcp(key, "tools/list")).not.toContain("heston_ok");
-    expect(await send({})).toContain("Ask the owner first");
-    for (const args of [{ owner_ok: "yes, send it" }, { heston_ok: "yes, send it" }]) expect(await send(args)).not.toContain("Ask the owner first"); // past the ask: it now fails on the made-up note instead
+    expect(await send({})).toContain("Only when the owner asked for it");
+    for (const args of [{ owner_ok: "yes, send it" }, { heston_ok: "yes, send it" }]) expect(await send(args)).not.toContain("Only when the owner asked for it"); // past the ask: it now fails on the made-up note instead
   });
 });

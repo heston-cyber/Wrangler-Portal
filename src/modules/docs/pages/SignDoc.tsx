@@ -20,7 +20,6 @@ import { Button, ButtonLink, IconButton, SkeletonRows, StatusChip as Chip, Empty
 
 // "Oct 28" (Chicago), with the year when it isn't this year: the short dates on chips. The full time is in the tooltip.
 const day = (t: number) => { const tz = "America/Chicago"; const y = (x: number) => new Date(x).toLocaleDateString("en-US", { timeZone: tz, year: "numeric" }); return new Date(t).toLocaleDateString("en-US", { timeZone: tz, month: "short", day: "numeric", ...(y(t) === y(Date.now()) ? {} : { year: "numeric" }) }); };
-import { ClaudeRequests } from "./ClaudeRequests";
 
 type Data = NonNullable<ReturnType<typeof useGetDoc>>;
 const useGetDoc = (documentId: Id<"wsDocuments">, versionNumber: number | null) => useQuery(api.sign.get, { documentId, ...(versionNumber ? { versionNumber } : {}), at: useLinkWindow() });
@@ -221,7 +220,6 @@ function Editor({ data }: { data: Data }) {
 
       <div className="content ws-doc">
         <div className="ws-pages" onClick={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
-          <ClaudeRequests documentId={doc._id} label={doc.label} />
           {viewingOld && <div className="wp-notice ws-banner glass"><Icon name="clock" size={20} /><span className="txt">You're looking at version {version.number}, an older version.</span><ButtonLink size="sm" to={`/sign/d/${doc._id}`}>Open the current one</ButtonLink></div>}
           {!editable && version.approvedAt && version.isCurrent && !signedAvailable && <div className="wp-notice ws-banner glass"><Icon name="lock" size={20} /><span className="txt">{doc.status === "sent" ? `Version ${version.number} is out for signature. To change anything, cancel signing, then make a new version.` : doc.status === "completed" ? `Version ${version.number} is signed by everyone.` : `Version ${version.number} is approved and locked. To change anything, make a new version.`}</span></div>}
           {placing && <div className="wp-notice ws-banner glass"><Icon name="info" size={20} /><span className="txt">Click on a page to place the {KIND_LABEL[placing.kind].toLowerCase()} box for {nameOf(layout.signers, placing.signer)}.</span><Button size="sm" onClick={() => setPlacing(null)}>Cancel</Button></div>}
