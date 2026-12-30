@@ -6,8 +6,6 @@ import type { Id } from "../convex/_generated/dataModel";
 import { internal } from "../convex/_generated/api";
 import { world as base } from "./payHarness";
 import { PERMS, SUGGESTED, LOCKED_OFF, type Perm } from "../convex/lib/perms";
-import { ACTIONS } from "../convex/lib/siteActions";
-import { asUser } from "../convex/lib/siteGuard";
 import { cleanBody, cleanTags, safeHref, snippetOf, tidyName, whole } from "../convex/lib/noteBody";
 import { canOpen } from "../src/lib/teamAccess";
 
@@ -194,16 +192,21 @@ describe("WP Notes (M1)", () => {
     expect(await alive(w, file)).toBe(false);
   });
 
-  test("M1-T5b the Claude connector has no notes in it, and a task it reads doesn't name one, even the owner's own", async () => {
+  test("M1-T5b the Claude connector opens what its owner may (C-197): their own notes and the team's, never someone else's private one", async () => {
     const w = await world();
-    expect(Object.keys(ACTIONS).filter((k) => k.startsWith("workNotes."))).toEqual([]);
     const id = await note(w.heston, "Owner only", "x");
     const taskId = await w.heston.mutation(api.workNotes.makeTask, { noteId: id, text: "Do it" });
     expect((await w.heston.query(api.work.get, { taskId })).fromNote).toMatchObject({ _id: id });
     const said = JSON.stringify(await w.t.query(internal.siteRun.read, { asBusiness: w.A, action: "work.get", args: { taskId } } as never));
     expect(said).toContain("Do it");
-    expect(said).not.toContain("Owner only"); expect(said).not.toContain(id);
-    void asUser;
+    expect(said).toContain("Owner only"); expect(said).toContain(id);
+    const read = (action: string, args: object) => w.t.query(internal.siteRun.read, { asBusiness: w.A, action, args } as never);
+    const hers = await note(await teamUser(w, "pat@x.example", ["notes", "projects"]), "Raise talk", "kumquat");
+    expect(await read("workNotes.get", { noteId: id })).toMatchObject({ title: "Owner only" });
+    expect(await read("workNotes.get", { noteId: hers })).toBeNull();
+    expect(JSON.stringify([await read("workNotes.list", {}), await read("workNotes.search", { text: "kumquat" })])).not.toMatch(/Raise talk|kumquat/);
+    for (const [action, args] of [["workNotes.save", { rev: 1, title: "x", body: "x" }], ["workNotes.update", { private: false }], ["workNotes.makeTask", { text: "x" }]] as const)
+      await expect(w.t.mutation(internal.siteRun.change, { asBusiness: w.A, action, args: { noteId: hers, ...args } } as never), action).rejects.toThrow(/isn't here any more/);
   });
 
   test("M1-T5c the Notes switch: off for every role until the owner turns it on, never an Editor's; the page follows it", () => {

@@ -1,0 +1,151 @@
+// C-197: the parts of the site the connector gained (convex/lib/siteMore.ts). What only the team sees is done at once; what
+// reaches someone waits for the owner's words; nothing with a contract or pay link leaves, a calendar invite included.
+//   CM1 calendar   CM2 messages   CM3 notes and meetings   CM4 lists and boards
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
+import { setup } from "./matrix";
+import { business, person, type T } from "./helpers/places";
+
+const PAY = "https://app.wranglerportal.com/i/abcdefghijklmnop"; // an invoice's own page (made up)
+let t: T, a: Awaited<ReturnType<typeof business>>;
+const base = (action: string, args: object) => ({ asBusiness: a.biz, action, args });
+const read = (action: string, args: object = {}): Promise<any> => t.query(internal.siteRun.read, base(action, args));
+const change = (action: string, args: object = {}): Promise<any> => t.mutation(internal.siteRun.change, base(action, args));
+const go = (action: string, args: object = {}, dry = false): Promise<any> => t.mutation(internal.siteRun.act, { ...base(action, args), said: "Yes, do that please", dry });
+/** Why it was refused: what it would have sent, what only the owner does, or the site's own words. */
+const why = async (x: Promise<unknown>): Promise<any> => { try { await x; } catch (e) { const d = (e as { data?: unknown }).data; return typeof d === "string" ? (() => { try { return JSON.parse(d); } catch { return d; } })() : d ?? (e as Error).message; } return null; };
+/** This business's own rows. */
+const rows = (table: string): Promise<any[]> => t.run(async (ctx) => (await ctx.db.query(table as never).collect()).filter((x: any) => x.businessId === a.biz));
+
+beforeEach(async () => {
+  process.env.GOOGLE_CLIENT_ID = "test"; process.env.GOOGLE_CLIENT_SECRET = "test"; // Google itself is never called here
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+  ({ t } = await setup());
+  a = await business(t, "North Films");
+  await t.run(async (ctx) => { await ctx.db.insert("calendars", { businessId: a.biz, email: "cal@north.example", refreshToken: "r", calendarId: "main@north", calendarName: "Main", inviteVendors: true, inviteClient: true, connectedAt: 1, list: [{ id: "main@north", name: "Main", color: 1, on: true, writable: true, primary: true }] } as never); });
+});
+afterEach(() => { vi.unstubAllGlobals(); delete process.env.GOOGLE_CLIENT_ID; delete process.env.GOOGLE_CLIENT_SECRET; });
+
+describe("C-197 the calendar", () => {
+  const event = { title: "Scout", date: "2030-03-01", endDate: "2030-03-01", start: "09:00", end: "10:00", guests: [] as string[] };
+  test("CM1.1 an event of the owner's own is added, moved and edited at once; one with guests waits for their words", async () => {
+    const id = await change("calendarSync.create", event);
+    await change("calendarSync.move", { eventId: id, date: "2030-03-02", endDate: "2030-03-02", start: "09:00", end: "10:00", notify: true });
+    expect((await rows("calendarEvents"))[0]).toMatchObject({ title: "Scout", date: "2030-03-02", businessId: a.biz });
+    const guests = ["maya@harbor.example"];
+    expect(await why(change("calendarSync.create", { ...event, guests }))).toEqual({ blocked: true, outbound: [{ what: "Calendar invite or update from Google", to: guests }] });
+    expect(await why(change("calendarSync.update", { eventId: id, ...event, guests, notify: false }))).toMatch(/has guests/);
+    expect(await why(go("calendarSync.create", { ...event, guests }, true))).toMatchObject({ tried: true, outbound: [{ to: guests }] });
+    expect(await rows("calendarEvents")).toHaveLength(1);
+    expect((await go("calendarSync.create", { ...event, guests })).outbound).toEqual([{ what: "Calendar invite or update from Google", to: guests }]);
+    const invited = (await rows("calendarEvents")).find((e) => e.guests.length)!;
+    expect(await why(change("calendarSync.move", { eventId: invited._id, date: "2030-03-05", endDate: "2030-03-05", notify: false }))).toMatch(/has guests/);
+  });
+
+  test("CM1.2 an invite with a contract or pay link in it never goes, whoever asked, even one already on the calendar", async () => {
+    const guests = ["maya@harbor.example"];
+    for (const bad of [{ description: `Pay here: ${PAY}` }, { location: PAY }, { title: `Sign: https://sign.wranglerportal.com/abcdefghijklmnop` }])
+      expect(await why(go("calendarSync.create", { ...event, guests, ...bad })), JSON.stringify(bad)).toMatchObject({ ownerOnly: true });
+    // Alone on the owner's calendar it's fine; inviting someone to it isn't, nor is a message about its move.
+    const id = await change("calendarSync.create", { ...event, description: PAY });
+    expect(await why(go("calendarSync.update", { eventId: id, ...event, guests, notify: true }))).toMatchObject({ ownerOnly: true });
+    await t.run(async (ctx) => { await ctx.db.patch(id as Id<"calendarEvents">, { guests: [{ email: guests[0]! }] }); });
+    expect(await why(go("calendarSync.move", { eventId: id, date: "2030-03-05", endDate: "2030-03-05", start: "09:00", end: "10:00", notify: true }))).toMatchObject({ ownerOnly: true });
+  });
+
+  test("CM1.3 a shoot moved with an invite is read for pay links too", async () => {
+    const shoot = (more: object) => t.run(async (ctx) => {
+      const vendorId = await ctx.db.insert("vendors", { businessId: a.biz, name: "Sam", email: "sam@crew.example", roles: [], rates: [], createdAt: 0, updatedAt: 0 } as never);
+      return await ctx.db.insert("shoots", { businessId: a.biz, projectId: a.project, date: "2030-03-01", call: "08:00", wrap: "17:00", location: "Barn", prepare: [], crew: [{ name: "Sam", role: "Shooter", vendorId }], status: "scheduled", calendar: true, history: [], createdAt: 0, updatedAt: 0, ...more } as never);
+    });
+    const to = { date: "2030-03-02", call: "09:00", notify: true };
+    const ok = await shoot({});
+    expect((await go("calendarSync.moveShoot", { shootId: ok, ...to })).outbound).toEqual(expect.arrayContaining([{ what: "Calendar invite from Google", to: ["sam@crew.example"] }]));
+    const bad = await shoot({ parking: `Deposit: ${PAY}` });
+    expect(await why(go("calendarSync.moveShoot", { shootId: bad, ...to }))).toMatchObject({ ownerOnly: true });
+  });
+
+  test("CM1.4 connecting an account stays the owner's; taking an added one off is a delete", async () => {
+    expect(await why(go("calendarAccounts.addApple", { appleId: "x", appPassword: "y" }))).toMatchObject({ ownerOnly: true });
+    expect(JSON.stringify(await read("calendarAccounts.list"))).not.toContain('"r"');
+  });
+});
+
+describe("C-197 messages", () => {
+  test("CM2.1 a channel is opened and set up at once; a post, a reaction and adding people wait for the owner's words", async () => {
+    const pat = (await person(t, "pat@north.example", [[a.biz, "team"]])).ids[0]!;
+    const team = await change("channels.createTeam", { name: "Editors", people: [] });
+    expect(await why(change("channels.createTeam", { name: "Other", people: [pat] }))).toMatch(/see the channel at once/);
+    expect(await why(change("channels.post", { channelId: team, text: "Hi" }))).toMatch(/site_do/);
+    await go("channels.addPeople", { channelId: team, people: [pat] });
+    const out = await go("channels.post", { channelId: team, text: "Cut is up" });
+    expect(out.outbound.map((o: any) => o.what)).toContain("Message in a channel");
+    expect((await read("channels.get", { channelId: team })).messages.map((m: any) => m.text)).toEqual(["Cut is up"]);
+    await change("channelTools.describe", { channelId: team, about: "Cuts" });
+    const direct = await change("channels.openDirect", { person: pat });
+    expect((await rows("channels")).find((x) => x._id === direct)).toMatchObject({ kind: "direct", businessId: a.biz });
+    await go("channelTools.react", { channelId: team, seq: 1, emoji: "👍", on: true });
+    // Activity says what Claude did and on whose word, never the message itself.
+    const lines = (await rows("auditLog")).map((x) => `${x.who}: ${x.text}`);
+    expect(lines.some((l) => l.startsWith("Claude: Post a message"))).toBe(true); expect(lines.join()).not.toContain("Cut is up");
+  });
+
+  test("CM2.2 no message, pin or description a client reads carries a contract or pay link", async () => {
+    await person(t, "client@north.example", [[a.biz, "client"]]);
+    const ch = await change("channels.openProject", { projectId: a.project });
+    for (const args of [{ text: `Here: ${PAY}` }, { text: "Here", link: { label: "Invoice", path: "/i/abcdefghijklmnop" } }, { text: "Here", link: { label: "Invoice", path: "/payments/abc" } }])
+      expect(await why(go("channels.post", { channelId: ch, ...args })), JSON.stringify(args)).toMatchObject({ ownerOnly: true });
+    const pdf = await t.run(async (ctx) => { const id = await ctx.storage.store(new Blob(["%PDF-"], { type: "application/pdf" })); await ctx.db.patch(id as never, { contentType: "application/pdf" } as never); return id; });
+    expect(await why(go("channels.post", { channelId: ch, text: "The file", files: [{ storageId: pdf, name: "a.pdf" }] }))).toMatchObject({ ownerOnly: true });
+    expect(await why(change("channelTools.describe", { channelId: ch, about: "Hello" }))).toMatch(/see this at once/);
+    expect(await why(go("channelTools.describe", { channelId: ch, about: PAY }))).toMatchObject({ ownerOnly: true });
+    expect(await why(go("channelTools.pin", { channelId: ch, link: { url: PAY } }))).toMatchObject({ ownerOnly: true });
+    expect(await rows("channelMessages")).toEqual([]); expect(await rows("channelPins")).toEqual([]);
+    await go("channels.post", { channelId: ch, text: "The cut is ready" });
+    expect(await rows("channelMessages")).toHaveLength(1);
+  });
+});
+
+describe("C-197 notes and meetings", () => {
+  test("CM3.1 a note is written, read and changed as Markdown, and stays the editor's own page underneath", async () => {
+    const id = await change("workNotes.create", { title: "Plan", body: "# Day 1\n\n- [ ] Rent **two** domes\n- [x] Book van" });
+    const n = await read("workNotes.get", { noteId: id });
+    expect(n).toMatchObject({ title: "Plan", private: true, rev: 1, body: "# Day 1\n\n- [ ] Rent **two** domes\n- [x] Book van" });
+    expect(JSON.parse((await rows("workNoteBodies"))[0].body).content.map((x: any) => x.type)).toEqual(["heading", "taskList"]);
+    const task = await change("workNotes.makeTask", { noteId: id, text: "Rent two domes" });
+    expect(await change("workNotes.save", { noteId: id, rev: 1, title: "Plan", body: n.body.replace("domes", `domes {task:${task}}`) })).toEqual({ rev: 2, conflict: false });
+    expect((await read("workNotes.get", { noteId: id })).body).toContain(`{task:${task}}`);
+    expect(await change("workNotes.save", { noteId: id, rev: 1, title: "Old", body: "old" })).toEqual({ rev: 2, conflict: true });
+    expect(await why(change("workNotes.remove", { noteId: id }))).toMatch(/site_do/);
+    await go("workNotes.remove", { noteId: id });
+    expect(await rows("workNotes")).toEqual([]);
+  });
+
+  test("CM3.2 a meeting is made with its notes and event; inviting its people waits for the owner's words", async () => {
+    const m = { title: "Kickoff", date: "2030-03-01", start: "10:00", end: "11:00", people: [{ name: "Maya", email: "maya@harbor.example" }], body: "Agenda:\n\n1. Dates" };
+    const id = await change("meetings.create", { ...m, calendar: { invite: false } });
+    expect(await read("meetings.get", { meetingId: id })).toMatchObject({ title: "Kickoff", body: "Agenda:\n\n1. Dates", rev: 1 });
+    expect(await why(change("meetings.create", { ...m, calendar: { invite: true } }))).toMatchObject({ blocked: true, outbound: [{ to: ["maya@harbor.example"] }] });
+    expect((await go("meetings.create", { ...m, calendar: { invite: true } })).outbound).toHaveLength(1);
+    expect(await rows("meetings")).toHaveLength(2);
+  });
+});
+
+describe("C-197 lists and boards", () => {
+  test("CM4.1 lists, items, comments and board cells are changed at once; deleting waits for the owner's words", async () => {
+    const list = await change("lists.create", { name: "Kit" }), id = list?.listId ?? list?._id ?? list;
+    await change("lists.addItem", { listId: id, text: "Batteries" });
+    expect(JSON.stringify(await read("lists.get", { listId: id }))).toContain("Batteries");
+    expect(await why(change("lists.remove", { listId: id }))).toMatch(/site_do/);
+    await go("lists.remove", { listId: id });
+    await change("boards.addItem", { projectId: a.project, name: "Edit" });
+    const task = (await rows("tasks")).find((x) => x.title === "Edit")!;
+    await change("work.comment", { taskId: task._id, text: "On it" });
+    const board = await read("boards.get", { projectId: a.project });
+    const status = board.columns.find((c: any) => c.kind === "status");
+    await change("boards.setCell", { taskId: task._id, columnId: status.id, value: status.labels[0].id });
+    await t.run(async (ctx) => { await ctx.db.patch(task._id, { audience: "client" }); });
+    expect(await why(change("boards.setCell", { taskId: task._id, columnId: status.id, value: null }))).toMatch(/portal/);
+  });
+});

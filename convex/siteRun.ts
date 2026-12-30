@@ -12,10 +12,12 @@ import { getFunctionName, type Scheduler } from "convex/server";
 import { internalMutation as rawInternalMutation, internalQuery as rawInternalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { ACTIONS, argsOf, type Entry } from "./lib/siteActions";
+import { ACTIONS, argsOf } from "./lib/siteActions";
+import type { Entry } from "./lib/siteEntry";
+import { pagesIn, pagesOut } from "./lib/noteMarkdown";
 import { argsProblem, asUser, moneyIn, ownerOnly, ownerUserOf, recording, scrub, summarize, type Outbound } from "./lib/siteGuard";
 import { MONEY_REFUSED } from "./lib/moneyGuard";
-import { stepFn } from "./lib/siteSteps";
+import { STEP_ACTIONS, stepFn } from "./lib/siteSteps";
 import { viewerOf } from "./lib/access";
 import { audit } from "./lib/audit";
 import { bump } from "./lib/rate";
@@ -74,7 +76,7 @@ async function prepare<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"busine
   if (problem) throw new ConvexError(`${problem}. site_actions shows ${action}'s arguments.`);
   const no = act.refuse?.(a);
   if (no) throw new ConvexError(no);
-  return { act, a, as: await asOwner(ctx, biz) };
+  return { act, a: pagesIn(a, act.page), as: await asOwner(ctx, biz) };
 }
 
 /** Whatever reaches someone is read first: a contract, invoice, quote, proposal or pay link in it, and nothing is done. */
@@ -92,7 +94,8 @@ export const read = rawInternalQuery({
     const { act, a, as } = await prepare(ctx, x.asBusiness, x.action, x.args, (e) => (e.mode !== "read" || !e.fn.isQuery ? `${x.action} changes things: use site_change or site_do.` : null));
     const answer = await act.fn._handler(as, a);
     const more = act.adds && answer && typeof answer === "object" && !Array.isArray(answer) ? act.adds(answer as Record<string, unknown>) : null;
-    return more ? { ...(scrub(answer, act.hide) as object), ...more } : scrub(answer, act.hide);
+    const out = pagesOut(scrub(answer, act.hide), act.page);
+    return more ? { ...(out as object), ...more } : out;
   },
 });
 
@@ -197,7 +200,10 @@ export async function runAction(ctx: ActionCtx, action: string, args: Record<str
     ...ctx, storage: ctx.storage, auth: { getUserIdentity: async () => identity },
     runQuery: (async (ref: unknown, a?: unknown) => await ctx.runQuery(internal.siteRun.stepRead, { fn: step(ref), args: a ?? {} })) as ActionCtx["runQuery"],
     runMutation: (async (ref: unknown, a?: unknown) => await ctx.runMutation(internal.siteRun.stepWrite, { fn: step(ref), args: a ?? {} })) as ActionCtx["runMutation"],
-    runAction: (async (ref: unknown) => { throw NO_STEP(step(ref)); }) as ActionCtx["runAction"],
+    runAction: (async (ref: unknown, a?: unknown) => { // only the ones that read from Dropbox or Google and reach nobody
+      if (!STEP_ACTIONS.has(step(ref))) throw NO_STEP(step(ref));
+      return await ctx.runAction(ref as never, (a ?? {}) as never);
+    }) as ActionCtx["runAction"],
     vectorSearch: (async () => { throw NO_STEP("a search"); }) as unknown as ActionCtx["vectorSearch"],
     scheduler: { runAfter: async () => { throw NO_STEP("a later job"); }, runAt: async () => { throw NO_STEP("a later job"); }, cancel: async () => { throw NO_STEP("a later job"); } } as unknown as Scheduler,
   };

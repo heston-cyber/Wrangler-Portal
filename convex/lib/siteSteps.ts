@@ -5,6 +5,7 @@
 import * as briefings from "../briefings";
 import * as appDevices from "../appDevices";
 import * as bell from "../bell";
+import * as calendarAccounts from "../calendarAccounts";
 import * as emails from "../emails";
 import * as invoicePay from "../invoicePay";
 import * as invoices from "../invoices";
@@ -15,9 +16,14 @@ import * as proposals from "../proposals";
 import * as quotes from "../quotes";
 import * as switcher from "../switcher";
 import * as taxId from "../taxId";
-import type { SiteFn } from "./siteActions";
+import * as users from "../users";
+import type { SiteFn } from "./siteEntry";
 
-const MODULES: Record<string, Record<string, unknown>> = { appDevices, bell, briefings, emails, invoicePay, invoices, mailGate, payments, products, proposals, quotes, switcher, taxId };
+const MODULES: Record<string, Record<string, unknown>> = { appDevices, bell, briefings, calendarAccounts, emails, invoicePay, invoices, mailGate, payments, products, proposals, quotes, switcher, taxId, users };
+
+/** Actions an action may start from the connector: each only reads from Dropbox or Google for the business and reaches
+ *  nobody. The connector's own call carries the key's business into them. */
+export const STEP_ACTIONS = new Set(["calendarSync:pull"]);
 
 /** The registered function called "module:name", or null when an action may not step into it from the connector. */
 export function stepFn(name: string): SiteFn | null {

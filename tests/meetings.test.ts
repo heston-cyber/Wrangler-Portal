@@ -248,7 +248,10 @@ describe("WP Meetings (M2)", () => {
     expect(out).toContain("Shared"); for (const x of [id, "Raise talk", "pay.txt", String(file)]) expect(out).not.toContain(x);
     const said = JSON.stringify(await w.t.query(internal.siteRun.read, { asBusiness: w.A, action: "work.get", args: { taskId } } as never));
     expect(said).toContain("Ask"); expect(said).not.toContain("Raise talk"); expect(said).not.toContain(id);
-    expect(Object.keys(ACTIONS).filter((k) => k.startsWith("meetings."))).toEqual([]);
+    // C-197: the connector opens the owner's meetings, and someone else's private one is no more there for it than for them.
+    expect(ACTIONS["meetings.get"].mode).toBe("read");
+    expect(await w.t.query(internal.siteRun.read, { asBusiness: w.A, action: "meetings.get", args: { meetingId: id } } as never)).toBeNull();
+    expect(await w.t.query(internal.siteRun.read, { asBusiness: w.A, action: "meetings.get", args: { meetingId: team } } as never)).toMatchObject({ title: "Shared" });
     const act = (dry: boolean) => w.t.mutation(internal.siteRun.act, { asBusiness: w.A, action: "work.update", said: "yes go ahead", dry, args: { taskId, title: id, audience: "client" } } as never);
     const tried = await act(true).then(JSON.stringify, (e) => JSON.stringify(e.data ?? e.message)); expect(tried).not.toContain("Raise talk");
     await pat.mutation(api.meetings.remove, { meetingId: id }); await pat.mutation(api.meetings.remove, { meetingId: team });

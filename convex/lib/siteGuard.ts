@@ -26,7 +26,7 @@ const QUIET_JOBS = new Set(["calendarSync:push", "calendarSync:pushDates", "cale
   "stills:cleanup", // a deleted video's stills and stream files: tidying, sends nothing
   "testimonials:saveToDropbox", // a copy for Heston's own vault
   // C-197: the rest of the site. Clearing up, the owner's own copies of things, and readings that reach nobody.
-  "boards:dropEvents", "workNotes:dropGone", "meetings:dropGone", "mktFiles:dropGone", "pictures:emptied", "pictures:unlinked", "sign:deletePreview",
+  "boards:dropEvents", "workNotes:dropGone", "meetings:dropGone", "meetings:leaveAccount", "calendarAccounts:purge", "mktFiles:dropGone", "pictures:emptied", "pictures:unlinked", "sign:deletePreview",
   "dropbox:sync", "dropbox:importFile", "dropbox:repathMore", "dropbox:revokeLink", "dropbox:revokeForVersion", "dropboxOut:makeAll", "dropboxOut:push",
   "reviewFiles:copy", "reviewFiles:startScrub", "reviewFiles:pollScrub", "transcribe:run", "waveform:run", "linkPreview:look", "linkPreview:small", "downloads:purgeShare",
   "uploads:countFrames", "uploads:leftBehind", "uploads:poll", "uploads:refreshHeights", "uploads:stageCheck",
@@ -206,7 +206,7 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
       const sa = a as { shootId?: string; sendUpdates?: string };
       if (sa?.sendUpdates !== "all" || !sa.shootId) return;
       const to = await shootInvitees(ctx, sa.shootId);
-      if (to.length) seen.push({ what: "Calendar invite from Google", to });
+      if (to.length) { await check({ shootId: sa.shootId }); seen.push({ what: "Calendar invite from Google", to }); }
       return;
     }
     await check(a);
@@ -228,8 +228,11 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
       return typeof v === "function" ? v.bind(t) : v;
     },
   });
-  const calendarInvite = (doc: Record<string, unknown> | null | undefined) => {
-    if (doc && doc.sendUpdates === "all") note("Calendar invite or update from Google", doc.guests);
+  const calendarInvite = async (doc: Record<string, unknown>, was?: Record<string, unknown> | null) => {
+    const guests = [was?.guests, doc.guests].flatMap((g) => (Array.isArray(g) ? g : [])); // one taken off is told too
+    if (doc.sendUpdates !== "all" || !guests.length) return;
+    await check(doc); // Google emails its title, place and notes to the guests
+    note("Calendar invite or update from Google", guests);
   };
   const db = ctx.db;
   const gdb = new Proxy(db, {
@@ -241,7 +244,7 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
         if (table === "emailLog" && MONEY_MAIL.test(String(doc.kind ?? ""))) throw ownerOnly("This would send an email about a contract or a payment. Only the owner sends those.");
         if (REACHING_TABLES[table] && table !== "guestPasses") await check(doc);
         if (REACHING_TABLES[table] && !(table === "guestPasses" && !doc.sentAt)) note(REACHING_TABLES[table], table === "messages" ? {} : doc);
-        if (table === "calendarEvents") calendarInvite(doc);
+        if (table === "calendarEvents") await calendarInvite(doc);
         return t.insert(table as never, doc as never);
       };
       if (prop === "patch" || prop === "replace") return async (a0: unknown, a1: unknown, a2?: unknown) => {
@@ -249,7 +252,7 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
         const isCal = table === "calendarEvents" || (!table && t.normalizeId("calendarEvents", id as string));
         if (isCal) {
           const cur = (await t.get(id as never)) as Record<string, unknown> | null;
-          calendarInvite({ ...(cur ?? {}), ...(value as Record<string, unknown>) });
+          await calendarInvite({ ...(cur ?? {}), ...(value as Record<string, unknown>) }, cur);
         }
         const fn = (t as unknown as Record<string, (...x: unknown[]) => unknown>)[prop as string];
         return a2 === undefined ? fn.call(t, id, value) : fn.call(t, table, id, value);

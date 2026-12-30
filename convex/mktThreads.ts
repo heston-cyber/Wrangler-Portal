@@ -1,6 +1,6 @@
 // Marketing › Threads (D242; Heston, Dec 22: email blasts first, texts later). Write an email, choose who it's for, look
 // at it, send a test to yourself, and press Send. Only the owner's Send ever sends one: nothing here is scheduled, and
-// the Claude connector can't reach it.
+// through the Claude connector only when the owner asked for it in the chat (C-197).
 //
 // Blasts go out through their own account and address (BLAST_* below), never the one that carries sign-in codes,
 // contracts and invoices: a few spam complaints can close an email account, and those must keep arriving. Until all

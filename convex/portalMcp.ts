@@ -23,7 +23,8 @@ import { KEY_PREFIX } from "./portalKeys";
 import { INSTRUCTIONS as REVIEW_INSTRUCTIONS, TOOLS as REVIEW_TOOLS, callTool as reviewCall } from "./mcp";
 import { INSTRUCTIONS as SIGN_INSTRUCTIONS, TOOLS as SIGN_TOOLS, callTool as signCall } from "./wsMcp";
 import { ConvexError } from "convex/values";
-import { ACTIONS, AREAS, argsOf, type Area } from "./lib/siteActions";
+import { ACTIONS, argsOf } from "./lib/siteActions";
+import { AREAS, type Area } from "./lib/siteEntry";
 import { toSchema, type Outbound } from "./lib/siteGuard";
 import { MONEY_REFUSED, moneyLinkInAny } from "./lib/moneyGuard";
 import { runAction } from "./siteRun";
@@ -64,7 +65,7 @@ const GUIDE = {
     ...Object.values(AREAS),
   ],
   how_the_site_tools_work: "site_actions (optionally by area) lists every action with its arguments. read: site_read. change: site_change, done at once. ask or delete: site_do with the owner's words in owner_ok, done at once when they asked for it in this chat (dry_run: true shows who it would reach first). owner: only the owner, on the page it names.",
-  photos_and_files: "site_upload stores a photo or PDF (up to 10 MB) and gives a storageId; pass it to gear.setPhoto, places.addPhoto, canvas.addFile or brandKit.addFile. Nothing is shown anywhere until one of those uses it.",
+  photos_and_files: "site_upload stores a photo or PDF (up to 10 MB) and gives a storageId; pass it to the action that takes it (gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, or a photo in channels.post's files). Nothing is shown anywhere until one of those uses it.",
   one_connector: "This is the only Wrangler Portal connector (since Nov 19). The older Wrangler Review and Wrangler Sign connectors are gone; if they're still listed in Claude, the owner removes them there.",
   owner_words_needed: ["send_client_note", "set_version_description", "site_do"],
   only_the_owner: "Sending or reminding about contracts, invoices, quotes and proposals; paying, charging, refunding, voiding, marking paid; approving vendor invoices; subscriptions, plans and prices; bank details; signing; sign-in, passwords and connector keys; data exports; deleting the business. The first send of a proposal or briefing makes its PDF in the owner's browser, so that's theirs too.",
@@ -79,7 +80,7 @@ const OWN_TOOLS: Tool[] = [
   { name: "site_read", title: "Read from the site", description: "Runs a read action from site_actions, exactly as the owner's own page would read it.", inputSchema: { type: "object", properties: { action: { type: "string", description: "e.g. shotLists.get" }, args: { type: "object", description: "Its arguments (site_actions shows them)." } }, required: ["action"], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: "site_change", title: "Change something on the site", description: "Runs a change action from site_actions directly, as the owner's own click would. It shows in Activity as Claude's. If it would reach anyone it's undone, and you're told what it would have sent. Asks and deletes go through site_do.", inputSchema: { type: "object", properties: { action: { type: "string" }, args: { type: "object" } }, required: ["action"], additionalProperties: false }, annotations: write() },
   { name: "site_do", title: "Do something the owner asked for", description: "Runs an ask or delete action (or a change that reaches someone) from site_actions, now. ONLY when the owner asked for it in this chat: pass their words as owner_ok. dry_run: true tries it and undoes it, and answers what would go out and exactly who it would reach (owner_ok isn't needed for that). Contracts, invoices, quotes, proposals and payments are never sent this way.", inputSchema: { type: "object", properties: { action: { type: "string" }, args: { type: "object" }, owner_ok: hestonOk, dry_run: { type: "boolean", description: "Try it and undo it: nothing happens and nobody is told." } }, required: ["action"], additionalProperties: false }, annotations: write(true) },
-  { name: "site_upload", title: "Upload a photo or PDF", description: "Stores a photo (PNG, JPG, WebP, GIF) or a PDF, up to 10 MB, and returns its storageId for one of: gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile (through site_change). Nothing shows anywhere until one of those uses it.", inputSchema: { type: "object", properties: { name: { type: "string" }, content_type: { enum: ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"] }, base64: { type: "string", description: "The file, base64-encoded." } }, required: ["name", "content_type", "base64"], additionalProperties: false }, annotations: write() },
+  { name: "site_upload", title: "Upload a photo or PDF", description: "Stores a photo (PNG, JPG, WebP, GIF) or a PDF, up to 10 MB, and returns its storageId for an action that takes one: gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, or a photo in channels.post's files. Nothing shows anywhere until one of those uses it.", inputSchema: { type: "object", properties: { name: { type: "string" }, content_type: { enum: ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"] }, base64: { type: "string", description: "The file, base64-encoded." } }, required: ["name", "content_type", "base64"], additionalProperties: false }, annotations: write() },
 ];
 
 export const TOOLS: Tool[] = [...REVIEW_TOOLS, ...SIGN_TOOLS, ...OWN_TOOLS];
@@ -128,7 +129,7 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       if (!looks) return fail(`That file isn't a ${type.split("/")[1].toUpperCase()}.`);
       const storageId = await ctx.storage.store(new Blob([bytes], { type }));
       await logChange(ctx, name, { title: str(args.name) ?? "a file" });
-      return ok({ storageId, name: str(args.name) ?? null, bytes: bytes.length, next: "Pass storageId to gear.setPhoto, places.addPhoto, canvas.addFile or brandKit.addFile with site_change." });
+      return ok({ storageId, name: str(args.name) ?? null, bytes: bytes.length, next: "Pass storageId to the action that takes it (gear.setPhoto, places.addPhoto, canvas.addFile, brandKit.addFile, work.attach, workNotes.attach, meetings.attach, or a photo in channels.post's files)." });
     }
     if (name === "site_read" || name === "site_change" || name === "site_do") {
       const r = await siteCall(ctx, name, args);
