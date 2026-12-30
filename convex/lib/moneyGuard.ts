@@ -25,13 +25,13 @@ function plain(s: string): string {
 const code = (n: number, was: string) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : was);
 
 const TOKEN = "[A-Za-z0-9_-]{16,64}";
-/** The portal's own pages about money, by the start of their path. The first five also count with nothing, "./" or "../" in
- *  front (review H4): a page that opens them from a link of its own ends up at the same place. */
+/** The portal's own pages about money, by the start of their path. The first five also count with "./" or "../" in
+ *  front, or nothing at all inside a link (review H4): a page that opens them from a link of its own ends up at the same place. */
 const OURS: Array<[string, string]> = [
   [`i/+${TOKEN}`, "an invoice's pay link"], [`q/+${TOKEN}`, "a quote's link"], [`p/+${TOKEN}`, "a proposal's link"],
   [`sub/+${TOKEN}`, "a subscription's link"], [`x/+(?:c/+)?${TOKEN}`, "a contract's signing link"],
   ["(?:sign|payments|proposals|budget|vendor/+invoices|vendors/+payments|settings/+payments)(?![A-Za-z0-9_-])", "a contract's, proposal's or payment's page"],
-  ["(?:documents(?![A-Za-z0-9_-])|docs/*\\?[^\\s]*\\btab=to_sign|projects/+[^/\\s?]+/*\\?[^\\s]*\\btab=documents)", "a client's list of contracts to sign"],
+  ["(?:documents(?![A-Za-z0-9_-])|docs/*(?![A-Za-z0-9_/-])(?![^\\s]*\\btab=(?:signed|cancelled))|projects/+[^/\\s?]+/*\\?[^\\s]*\\btab=documents)", "a client's list of contracts to sign"],
 ];
 const TOKENS = 5;
 /** Files the portal serves (a signed contract, an invoice's PDF, anything uploaded): nobody can tell from the address what's in one. */
@@ -49,7 +49,8 @@ function onOurs(t: string): string | null {
   for (const [n, [path, what]] of OURS.entries()) {
     if (new RegExp(`(?<![a-z0-9-])(?:${ourHosts()})(?::\\d+)?/+(?:#/*)?${path}`, "i").test(t)) return what;
     // The path with no address in front of it: what the portal's own rows hold ("/i/…"), or a redirect to one.
-    if (new RegExp(`(?:^|[\\s"'(<=\\[])${n < TOKENS ? "(?:\\.{0,2}/+)*" : "(?:\\.{1,2}/+)*/+"}${path}`, "i").test(t)) return what;
+    if (new RegExp(`(?:^|[\\s"'(<=\\[])(?:\\.{1,2}/+)*${n < TOKENS ? "\\.{0,2}" : ""}/+${path}`, "i").test(t)) return what;
+    if (n < TOKENS && new RegExp(`["'(=]${path}`, "i").test(t)) return what; // a link of a page's own, with nothing in front
   }
   return null;
 }
@@ -60,7 +61,8 @@ const ELSEWHERE: Array<[string, string]> = [
   ...["docusign.com", "docusign.net", "pandadoc.com", "hellosign.com", "sign.dropbox.com", "dropboxsign.com", "echosign.com", "adobesign.com", "signnow.com", "signwell.com", "eversign.com"].map((h) => [h, "a contract's signing link"] as [string, string]),
   ...["bit.ly", "bitly.com", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "v.gd", "rebrand.ly", "buff.ly", "shorturl.at", "cutt.ly", "rb.gy", "t.ly", "lnkd.in", "tiny.cc", "tiny.one", "qrco.de", "bit.do", "s.id", "shorturl.com", "dub.sh"].map((h) => [h, "a shortened link, which hides where it goes (use the full address)"] as [string, string]),
 ];
-const HOSTS = ELSEWHERE.map(([h, what]) => [new RegExp(`(?<![a-z0-9-])(?:[a-z0-9-]+\\.)*${h.replace(/\./g, "\\.")}(?![a-z0-9-]|\\.[a-z0-9-])`, "i"), what] as const);
+// (A shortened link has something after its slash; without one, "do a bit.Do it Friday" would be one.)
+const HOSTS = ELSEWHERE.map(([h, what]) => [new RegExp(`(?<![a-z0-9-])(?:[a-z0-9-]+\\.)*${h.replace(/\./g, "\\.")}${what.startsWith("a shortened") ? "\\.?(?::\\d+)?/+[^\\s/]" : "(?![a-z0-9-]|\\.[a-z0-9-])"}`, "i"), what] as const);
 
 /** The addresses in a text as a browser would open them (review H4): "/./i/…", "/a/../i/…" and a dot after the host all go
  *  to /i/…, and a tab or a line break inside a link is dropped. */

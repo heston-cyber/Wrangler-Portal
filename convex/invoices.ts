@@ -335,6 +335,8 @@ export const claimForSend = internalMutation({
     // 15 minutes, longer than a send can still be running (an action stops at 10, each Stripe call at 30 seconds).
     const stuck = i.status === "sending" && Date.now() - i.updatedAt > STUCK_MS;
     if (i.status !== "draft" && !stuck) throw new ConvexError(i.status === "sending" ? "It's already being sent." : i.quiet ? "This invoice was already made. Email it from its page." : "This invoice has already been sent.");
+    // C-197: one that stopped partway may already be out in Stripe, so only the owner finishes it (and Claude's tries never restart its 15 minutes).
+    if (stuck && (ctx as { viaClaude?: boolean }).viaClaude) throw new ConvexError("This invoice stopped partway through being made. The owner finishes it on its page.");
     const biz = await ctx.db.get(ownBusiness(ctx));
     if (!biz?.stripe || biz.stripe.status !== "connected") throw new ConvexError("Connect Stripe first (Settings › Payments).");
     if (!i.lines.length || i.lines.some((l) => !l.description)) throw new ConvexError("Every line needs a description.");

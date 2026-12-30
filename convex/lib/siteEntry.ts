@@ -34,6 +34,8 @@ export type Entry = {
   /** C-197 review H1: for a change that stays with the team (or in a draft) until something else sends or shares it, which
    *  reads it then. Every other change is refused a money link or a paper, since people outside can see what it writes. */
   inner?: boolean;
+  /** It saves the whole of something again: only what's new in it is checked, as it's written (lib/siteGuard.ts ON_SHOW). */
+  whole?: boolean;
   /** It shows someone what's already there (a channel's past messages, a project's final files): that's read too. */
   opens?: boolean;
   /** What this does beyond what's listed as sent. */

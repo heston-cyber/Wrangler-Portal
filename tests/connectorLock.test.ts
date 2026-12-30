@@ -124,6 +124,84 @@ describe("the lock, after its review", () => {
   });
 });
 
+describe("the lock, after its second review", () => {
+  const as = (p: { subs: string[] }) => t.withIdentity({ subject: p.subs[0]! });
+
+  test("CL7 a pay link can't be written into a help guide clients and vendors read; any other template may hold one", async () => {
+    const c = await person(t, "maya@harbor.example", [[a.biz, "client"]]);
+    const slug = (await as(c).query(api.help.list, {}) as { slug: string }[])[0]!.slug;
+    const templateId = await change("help.edit", { slug }) as Id<"wsTemplates">;
+    const g = (await t.run((ctx) => ctx.db.get(templateId)))!;
+    const save = (more: object) => change("builder.updateTemplate", { templateId, name: "Read this", blocks: g.blocks, fields: g.fields, style: g.style, ...more });
+    expect(await why(save({ description: `Pay: ${PAY}` }))).toMatchObject(OWNERS);
+    expect(await why(save({ blocks: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: PAY }] }] } }))).toMatchObject(OWNERS);
+    expect(JSON.stringify(await as(c).query(api.help.guide, { slug }))).not.toContain(PAY);
+    expect(await why(save({ description: "How it works" }))).toBeNull();
+    const other = await put("wsTemplates", { name: "Invoice email", blocks: g.blocks, fields: g.fields, style: g.style, updatedAt: 0 });
+    expect(await why(save({ templateId: other, description: PAY }))).toBeNull();
+  });
+
+  test("CL8 a pay link kept in a questionnaire's answers never reaches a client's kit, or a client's name", async () => {
+    const packetId = await change("mktPackets.create", { name: "Packet" });
+    await change("mktPackets.addItem", { packetId, kind: "brandKit", ref: `client:${a.client}` });
+    await go("mktPackets.share", { packetId, on: true });
+    const token = (await t.run((ctx) => ctx.db.get(packetId as Id<"mktPackets">)))!.share!.token;
+    const finish = async (client: object, links: string[]) => {
+      const r = await change("proposals.startQuestionnaire", { clientId: a.client }), proposalId = typeof r === "string" ? r : r.proposalId ?? r._id;
+      const qn = ((await t.query(internal.siteRun.read, { asBusiness: a.biz, action: "proposals.questionnaire", args: {} })) as any).questionnaire;
+      const answers: Record<string, unknown> = {};
+      for (const s of qn.steps) for (const q of s.questions) {
+        if (q.bind === "client") answers[q.id] = client; else if (q.bind === "brand.links") answers[q.id] = links;
+        else if (q.required) answers[q.id] = q.type === "number" ? 1 : ["multi", "chips"].includes(q.type) ? [q.options?.[0] ?? "x"] : q.options?.[0] ?? "Film";
+      }
+      expect(await why(change("proposals.saveAnswers", { proposalId, answers }))).toBeNull();
+      return await why(change("proposals.finish", { proposalId, how: "claude" }));
+    };
+    const known = { mode: "existing", clientId: a.client, name: "Maya", email: "maya@harbor.example", company: "Harbor" };
+    expect(await finish(known, [PAY])).toMatchObject(OWNERS);
+    expect(await finish({ mode: "new", saveAs: "company", name: "Kim", email: "kim@new.example", company: `Pay ${PAY}` }, [])).toMatchObject(OWNERS);
+    expect(JSON.stringify(await t.query(api.mktPackets.shared, { token }))).not.toContain(PAY);
+    expect(await finish(known, ["https://harbor.example"])).toBeNull();
+    expect(JSON.stringify(await t.query(api.mktPackets.shared, { token }))).toContain("harbor.example");
+  });
+
+  test("CL9 a pay link as a lead's name never becomes the name they're greeted by", async () => {
+    const deal = (title: string) => change("crm.addDeal", { title, contactEmail: "lead@new.example" });
+    expect(await why(deal(`Deposit ${PAY}`).then((dealId) => change("messages.start", { dealId })))).toMatchObject(OWNERS);
+    expect(await why(deal("Harbor film").then((dealId) => change("messages.start", { dealId })))).toBeNull();
+  });
+
+  test("CL10 ordinary work isn't stopped: a blast with the business's logo, a board that already has the owner's PDF, a big delivery, plain words", async () => {
+    const logo = await t.run(async (ctx) => { const id = await ctx.storage.store(new Blob(["pic"], { type: "image/png" })); await ctx.db.patch(id as never, { contentType: "image/png" } as never); await ctx.db.patch(a.biz, { logoFileId: id }); return id; });
+    const { moneyIn } = await import("../convex/lib/siteGuard");
+    const blast = (body: string) => put("mktBlasts", { counts: { total: 1, sent: 0, failed: 0, bounced: 0, complained: 0, off: 0 }, batch: 0, beat: 0, files: [], subject: "Hi", preview: "", snippet: "", body, tags: [], rev: 1, status: "sending", updatedAt: 0, brand: JSON.stringify({ logoUrl: `https://happy-otter-1.convex.cloud/api/storage/${logo}` }) });
+    const read = (id: string) => t.run(async (ctx) => await moneyIn(ctx as never, { blastId: id }));
+    expect(await read(await blast("Our new film is out"))).toBeNull();
+    expect(await read(await blast(`Pay ${PAY}`))).not.toBeNull();
+    // A delivery's photos are looked through once in a run, not once for each person told.
+    const deliveryId = await put("deliveries", { projectId: a.project, state: "draft", changed: false, updatedAt: 0 }), itemId = await put("deliveryItems", { deliveryId, kind: "album", title: "Stills", order: 1, published: false });
+    for (let i = 0; i < 20; i++) await put("deliveryAssets", { deliveryId, itemId, source: "dropbox", name: `Still ${i}.jpg`, dropboxPath: `/x/still ${i}.jpg`, previewId: logo, published: false, order: i });
+    const counted = await t.run(async (ctx) => {
+      let reads = 0;
+      const db = new Proxy(ctx.db, { get: (o, k, r) => { const f = Reflect.get(o, k, r); return typeof f !== "function" ? f : (...x: unknown[]) => { if (k === "get" || k === "query") reads++; return f.apply(o, x); }; } });
+      const c = { ...ctx, db } as never, done = new Set<string>(), hit = await moneyIn(c, { deliveryId }, false, done), first = reads;
+      return { hit, first, again: (await moneyIn(c, { deliveryId }, false, done), reads - first) };
+    });
+    expect(counted).toMatchObject({ hit: null, again: 0 });
+    expect(counted.first).toBeLessThan(20);
+    const file = await pdf(), item = { id: "x", type: "file", fileId: file, name: "Shot list.pdf", x: 0, y: 0, w: 100, h: 100 };
+    const canvasId = await put("canvases", { name: "Board", kind: "canvas", items: [item], rev: 1, files: [file], updatedAt: 0 });
+    const note = (text: string) => ({ id: "n", type: "text", text, x: 0, y: 0, w: 100, h: 100 });
+    const refused = await why(change("canvas.save", { canvasId, rev: 1, items: [item, note("Hello")] }));
+    expect(JSON.stringify(refused)).not.toMatch(/ownerOnly/);
+    expect(refused).toBeNull();
+    expect(await why(change("canvas.save", { canvasId, rev: 2, items: [item, note(PAY)] }))).toMatchObject(OWNERS);
+    const { moneyLinkInAny } = await import("../convex/lib/moneyGuard");
+    for (const x of ["Finish the bit.Do it Friday", "Meet me at p/abcdefghijklmnop-qrstuv", "https://app.wranglerportal.com/docs?tab=signed"]) expect(moneyLinkInAny(x), x).toBeNull();
+    for (const x of ["https://app.wranglerportal.com/docs", "https://app.wranglerportal.com/docs/", "https://bit.ly/3xYz", "https://bit.do/abc", '<a href="i/abcdefghijklmnop">', "./i/abcdefghijklmnop"]) expect(moneyLinkInAny(x), x).not.toBeNull();
+  });
+});
+
 describe("a client's credit", () => {
   test("CL6 an invoice their credit would pay at once is left as a draft for the owner", async () => {
     const w = await world();
@@ -142,6 +220,11 @@ describe("a client's credit", () => {
     const two = await draft();
     expect((await make(two)).isError ?? false).toBe(false);
     expect(await status(two)).toBe("open");
+    // One that stopped partway is the owner's to finish, and Claude trying doesn't restart its wait.
+    const partway = await draft(), at = Date.now() - 20 * 60_000;
+    await w.t.run(async (ctx) => { await ctx.db.patch(partway as Id<"invoices">, { status: "sending", updatedAt: at }); });
+    expect((await make(partway)).content[0]!.text).toMatch(/stopped partway/);
+    expect(await w.t.run(async (ctx) => (await ctx.db.get(partway as Id<"invoices">))!.updatedAt)).toBe(at);
     fakeStripe({ credit: 100 });
     const three = await draft();
     await w.heston.action(api.invoices.create, { invoiceId: three });

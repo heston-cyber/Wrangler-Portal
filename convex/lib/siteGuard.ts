@@ -12,7 +12,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { portalPeople } from "../projects";
 import { BUSINESS_TABLES } from "./tenancy";
-import { MONEY_REFUSED, moneyLinkInAny, paperIn } from "./moneyGuard";
+import { MONEY_KEPT_OUT, MONEY_REFUSED, moneyLinkInAny, paperIn } from "./moneyGuard";
 
 // ---------------- what a run sends ----------------
 
@@ -128,15 +128,16 @@ async function isPaper(ctx: QueryCtx | MutationCtx, id: string): Promise<boolean
 }
 
 /** Whether anything here, or in the records it names, holds a money link or a document nobody can read from here.
- *  Called before anything the connector does reaches someone. `opens`: it lets someone in to what's already there. */
-export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown, opens = false): Promise<string | null> {
+ *  Called before anything the connector does reaches someone. `opens`: it lets someone in to what's already there. `done`: what this run has
+ *  read already and found clean (a delivery of 600 photos is read once, not once for each person told). */
+export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown, opens = false, done?: Set<string>): Promise<string | null> {
   const direct = moneyLinkInAny(x);
   if (direct) return direct;
   const paper = paperIn(x);
   if (paper) return `a document (${paper}) that could be a contract or an invoice`;
   const mine = (ctx as { actFor?: Id<"businesses"> }).actFor; // another business's record is never looked into (the site function refuses it)
   const seen = new Set<string>(), queue: Array<[string, number]> = [];
-  const add = (id: string, level: number) => { if (!seen.has(id)) { seen.add(id); queue.push([id, level]); } };
+  const add = (id: string, level: number) => { if (!seen.has(id) && !done?.has(id)) { seen.add(id); queue.push([id, level]); } };
   const collect = (y: unknown, level: number, depth = 0): void => {
     if (depth > 8 || y === null || y === undefined) return;
     if (typeof y === "string") {
@@ -150,7 +151,9 @@ export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown, opens = f
     else if (typeof y === "object") Object.values(y).forEach((z) => collect(z, level, depth + 1));
   };
   /** One record's own words, and the files it shows. */
-  const own = async (t: string, d: Record<string, unknown>): Promise<string | null> => {
+  const own = async (t: string, row: Record<string, unknown>): Promise<string | null> => {
+    // A blast keeps the business's look with it (its logo is a portal file's address); a delivery's file, the small pictures made of it.
+    const { brand: _look, previewId: _small, largeId: _large, ...rest } = row, d = t === "mktBlasts" || t === "deliveryAssets" ? rest : row;
     const hit = moneyLinkInAny(d);
     if (hit) return hit;
     if (!SHOWS_FILES.has(t)) return null;
@@ -168,9 +171,11 @@ export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown, opens = f
   const rowsOf = async (table: string, index: string, field: string, id: unknown) => await (ctx.db.query(table as never) as unknown as { withIndex: (i: string, f: (q: { eq: (k: string, v: unknown) => unknown }) => unknown) => { take: (n: number) => Promise<Array<Record<string, unknown>>> } }).withIndex(index, (q) => q.eq(field, id)).take(MOST);
   collect(x, 0);
   let looked = 0;
+  const half: string[] = [];
   while (queue.length) {
     if (looked++ >= 400) return TOO_MANY; // never waved through unread
     const [id, level] = queue.shift()!;
+    if (level > 1) half.push(id); // what it points at isn't followed from here, so it isn't finished with
     if (id === "business" || id.startsWith("client:")) {
       const cid = id === "business" ? mine : ctx.db.normalizeId("clients", id.slice(7));
       const k = cid ? (await ctx.db.get(cid as never)) as Record<string, unknown> | null : null;
@@ -182,7 +187,7 @@ export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown, opens = f
     for (const t of BUSINESS_TABLES) {
       const nid = ctx.db.normalizeId(t as never, id);
       if (!nid) continue;
-      if (!opens && WHOLE.has(t)) break;
+      if (!opens && WHOLE.has(t)) { seen.delete(id); break; }
       const kids = CHILDREN.filter(([of]) => of === t);
       if (!WORDS_TABLES.has(t) && !kids.length) break;
       const d = (await ctx.db.get(nid)) as Record<string, unknown> | null;
@@ -207,7 +212,25 @@ export async function moneyIn(ctx: QueryCtx | MutationCtx, x: unknown, opens = f
       break;
     }
   }
+  if (done) for (const id of seen) if (!half.includes(id)) done.add(id);
   return null;
+}
+
+/** What people outside can see as it stands, or as soon as something is shared: whatever is written here is read as it's
+ *  written, whichever action does it and wherever the words came from (second review, Dec 30: a pay link kept in a
+ *  questionnaire's answer or a lead's name, then copied by another action into a client's kit or an email). */
+export const ON_SHOW = new Set(["businesses", "clients", "clientPeople", "projects", "vendors", "msgThreads", "brandKits", "canvases", "mktPackets", "mktArticles", "mktArticleBodies", "deliveries", "deliveryItems", "deliveryAssets", "deliveryFiles",
+  "shotLists", "shots", "shotSetups", "channels", "channelPins", "videos", "creativeDocs", "posts", "postBodies", "places", "fileRequests", "callSheets", "callSettings"]);
+/** The new words and files in what's being written (what was there before is the owner's) that hold a money link or a paper. */
+async function newMoney(ctx: MutationCtx, value: unknown, was: unknown): Promise<string | null> {
+  const old = new Set<string>();
+  const strings = (y: unknown, each: (s: string) => void, depth = 0): void => {
+    if (depth > 40 || y === null || y === undefined) return;
+    if (typeof y === "string") each(y); else if (typeof y === "object") Object.values(y as object).forEach((z) => strings(z, each, depth + 1));
+  };
+  strings(was, (x) => old.add(x));
+  const fresh = (y: unknown, depth = 0): unknown => (typeof y === "string" ? (old.has(y) ? "" : y) : depth > 40 || !y || typeof y !== "object" ? y : Array.isArray(y) ? y.map((z) => fresh(z, depth + 1)) : Object.fromEntries(Object.entries(y).map(([k, z]) => [k, fresh(z, depth + 1)])));
+  return await moneyHandedIn(ctx, fresh(value));
 }
 /** Read only when someone is being shown what's already in them (`opens`): everything else that names one is about itself. */
 const WHOLE = new Set(["channels", "projects"]);
@@ -274,10 +297,10 @@ async function shootInvitees(ctx: MutationCtx, shootId: string): Promise<string[
   return [...out];
 }
 
-export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
+export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[], done = new Set<string>()): C {
   const note = (what: string, payload: unknown) => seen.push({ what, to: [...peopleIn(payload)] });
   // C-197: what goes out is read for money links first; one that holds any is refused, and the whole run is undone.
-  const check = async (payload: unknown, opens = false) => { const hit = await moneyIn(ctx, payload, opens); if (hit) throw ownerOnly(MONEY_REFUSED(hit)); };
+  const check = async (payload: unknown, opens = false) => { const hit = await moneyIn(ctx, payload, opens, done); if (hit) throw ownerOnly(MONEY_REFUSED(hit)); };
   const read = new Set<string>();
   const idsIn = (x: unknown, out: string[] = [], depth = 0): string[] => {
     if (depth > 4 || out.length > 20) return out;
@@ -325,10 +348,16 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
     await check(doc); // Google emails its title, place and notes to the guests
     note("Calendar invite or update from Google", guests);
   };
+  const shown = async (table: string, value: unknown, was: Record<string, unknown> | null) => {
+    if (!ON_SHOW.has(table) && !(table === "wsTemplates" && ((value as { kind?: string }).kind ?? was?.kind) === "guide")) return; // a help guide is what clients and vendors read
+    const hit = await newMoney(ctx, value, was);
+    if (hit) throw ownerOnly(MONEY_KEPT_OUT(hit));
+  };
   const db = ctx.db;
   const gdb = new Proxy(db, {
     get(t, prop, r) {
       if (prop === "insert") return async (table: string, doc: Record<string, unknown>) => {
+        await shown(table, doc, null);
         // A call-sheet guest's pass is made when they're added and reaches them only once the sheet is sent to them.
         // A message row names its sender, not who it reaches (messages.send's own page lists them, 8d review M1).
         if (table === "offerRecipients" && Number(doc.sentAt) > Date.now() - 60_000) throw ownerOnly("This would send a quote or a proposal. Only the owner sends those.");
@@ -350,6 +379,9 @@ export function recording<C extends MutationCtx>(ctx: C, seen: Outbound[]): C {
           const cur = (await t.get(id as never)) as Record<string, unknown> | null;
           await calendarInvite({ ...(cur ?? {}), ...(value as Record<string, unknown>) }, cur);
         }
+        const on = table ?? [...ON_SHOW, "wsTemplates"].find((x) => t.normalizeId(x as never, id as string));
+        if (on && (ON_SHOW.has(on) || on === "wsTemplates")) await shown(on, value, (await t.get(id as never)) as Record<string, unknown> | null);
+        if (typeof id === "string") done.delete(id);
         const fn = (t as unknown as Record<string, (...x: unknown[]) => unknown>)[prop as string];
         return a2 === undefined ? fn.call(t, id, value) : fn.call(t, table, id, value);
       };

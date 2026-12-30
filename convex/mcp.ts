@@ -5,7 +5,7 @@ import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { frameTc, isValidTc, nominal, tcToFrames } from "./lib/frames";
 import type { TranscriptFile } from "./lib/transcript";
-import { fail, ok, text, type Content, type Json, type Tool, type ToolResult } from "./lib/mcpServer";
+import { fail, makerOf, ok, text, type Content, type Json, type Tool, type ToolResult } from "./lib/mcpServer";
 import { SITE_SLASH } from "./lib/site";
 
 
@@ -332,7 +332,7 @@ export async function callTool(ctx: ActionCtx, name: string, args: Json): Promis
       if (!said || said.length < 3) return fail("Only when the owner asked for it in this chat. Pass what they said, as owner_ok.");
       const found = await ctx.runQuery(internal.connector.versionFor, { videoId: str(args.video_id), video: str(args.video), version: int(args.version) });
       if ("error" in found) return fail(found.error as string, "candidates" in found && found.candidates ? { candidates: found.candidates } : undefined);
-      await ctx.runMutation(internal.siteRun.act, { action: "library.setVersionDescription", args: { versionId: found.versionId, description: d }, said });
+      await ctx.runMutation(internal.siteRun.act, { by: makerOf(ctx), action: "library.setVersionDescription", args: { versionId: found.versionId, description: d }, said });
       return ok({ done: true, version_id: found.versionId, description: d.trim().slice(0, 2000) || null });
     }
     if (name === "list_follow_ups") return ok(await ctx.runQuery(internal.crm.followUpsAs, { days: typeof args.days === "number" ? args.days : undefined }) as Json);

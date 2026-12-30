@@ -81,15 +81,15 @@ async function prepare<C extends QueryCtx | MutationCtx>(ctx: C, biz: Id<"busine
 }
 
 /** Whatever reaches someone is read first: a contract, invoice, quote, proposal or pay link in it, and nothing is done. */
-async function noMoney(ctx: QueryCtx | MutationCtx, e: Entry, a: unknown) {
-  const hit = await moneyIn(ctx, a, e.opens);
+async function noMoney(ctx: QueryCtx | MutationCtx, e: Entry, a: unknown, done?: Set<string>) {
+  const hit = await moneyIn(ctx, a, e.opens, done);
   if (hit) throw ownerOnly(MONEY_REFUSED(hit));
 }
 /** Review H1: a change doesn't send, but most of what it writes can be seen outside sooner or later (a client's Home, a
  *  shared board), and no list of "is it shared now?" checks can be trusted to be whole. So a money link or a paper is
  *  refused in every change but the ones marked as staying with the team. */
 async function keptOut(ctx: QueryCtx | MutationCtx, e: Entry, a: unknown) {
-  const hit = e.inner || e.mode === "read" ? null : await moneyHandedIn(ctx, a);
+  const hit = e.inner || e.whole || e.mode === "read" ? null : await moneyHandedIn(ctx, a);
   if (hit) throw ownerOnly(MONEY_KEPT_OUT(hit));
 }
 
@@ -151,10 +151,11 @@ export const act = rawInternalMutation({
     const { act: e, a, as } = await prepare(ctx, x.asBusiness, x.by, x.action, x.args, (y) => changes(x.action)(y) ?? (y.fn.isMutation ? null : `${x.action} can't be run this way.`));
     if (!x.dry && clip(x.said, 500).length < 3) throw new ConvexError("Pass what the owner said in this chat asking for this, as owner_ok.");
     const why = await outsideOf(as, x.asBusiness!, e, a);
-    if (e.mode === "ask" || why) await noMoney(as, e, a); else await keptOut(as, e, a);
+    const done = new Set<string>();
+    if (e.mode === "ask" || why) await noMoney(as, e, a, done); else await keptOut(as, e, a);
     const more = x.dry && e.shows ? await e.shows(as as QueryCtx, a) : [];
     const seen: Outbound[] = [];
-    const result = await e.fn._handler(recording(as as MutationCtx, seen), a);
+    const result = await e.fn._handler(recording(as as MutationCtx, seen, done), a);
     const out = summarize(seen);
     if (x.dry) throw new ConvexError({ tried: true, outbound: out, more, ...(why ? { why } : {}), ...(e.note ? { note: e.note } : {}) });
     if (out.length) await bump(ctx, "connectorSend", x.asBusiness!);

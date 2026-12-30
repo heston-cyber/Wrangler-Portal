@@ -477,7 +477,7 @@ const SITE_ACTIONS: Record<string, Entry> = {
   "canvas.get": r("creative", canvas.get, "One canvas with everything on it"),
   "canvas.shareChoices": r("creative", canvas.shareChoices, "Who a canvas can be shared with"),
   "canvas.create": c("creative", canvas.create, "Make a canvas or mood board"),
-  "canvas.save": c("creative", canvas.save, "Save a canvas's board (a shared board is an ask)", { outside: sharedBoard, shows: boardChanges }),
+  "canvas.save": c("creative", canvas.save, "Save a canvas's board (a shared board is an ask)", { outside: sharedBoard, shows: boardChanges, whole: true }),
   "canvas.rename": c("creative", canvas.rename, "Rename a canvas (a shared one is an ask)", { outside: sharedBoard }),
   "canvas.duplicate": c("creative", canvas.duplicate, "Duplicate a canvas"),
   "canvas.setRole": c("creative", canvas.setRole, "Change what a person a canvas is shared with can do (letting them edit is an ask)", { askWhen: (a) => (a.role === "edit" ? "Letting someone outside the business edit the board." : null) }),
