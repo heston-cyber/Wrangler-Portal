@@ -79,6 +79,7 @@ import type { Questionnaire } from "./questionnaire";
 import type { QueryCtx } from "../_generated/server";
 import { ask, c, del, get, own, r, theirTask, type Area, type Args, type Entry } from "./siteEntry";
 import { MORE } from "./siteMore";
+import { REST } from "./siteRest";
 import { ConvexError } from "convex/values";
 
 /** Dec 9: a change that opens a review link up further waits for a yes; one that only tightens it doesn't. What the
@@ -505,7 +506,6 @@ const SITE_ACTIONS: Record<string, Entry> = {
   "delivery.setLook": c("delivery", delivery.setLook, "How a delivery's page looks: name, words, cover, layout", { outside: onDeliveryPage }),
   "deliveryLinks.list": { ...r("delivery", deliveryLinks.list, "The business's own links to a delivery, with their settings (the addresses stay on the site)"), hide: ["token"] },
   "deliveryLinks.allComments": r("delivery", deliveryLinks.allComments, "Comments people left on a delivery's files"),
-  "deliveryLinks.create": ask("delivery", deliveryLinks.create, "Make a link to a delivery or one folder", "Anyone with the link can see and download what's published there. The owner copies it from the page.", { hide: ["token"] }),
 
   // ---- money (Phase 8c, D209: Claude prepares; paying, charging and refunding are Heston's own buttons on the site) ----
   "invoices.list": r("money", invoices.list, "Invoices"),
@@ -784,9 +784,12 @@ const SITE_ACTIONS: Record<string, Entry> = {
   "canvas.addFile": c("creative", canvas.addFile, "Put a file on a canvas (one site_upload made; a shared board is an ask)", { outside: sharedBoard }),
 };
 
-/** Everything: the two lists together. One name in both would hide a rule, so that never loads. */
-export const ACTIONS: Record<string, Entry> = { ...SITE_ACTIONS, ...MORE };
-for (const k of Object.keys(MORE)) if (Object.prototype.hasOwnProperty.call(SITE_ACTIONS, k)) throw new Error(`Two connector actions are called ${k}`);
+/** Everything: the three lists together. One name in two would hide a rule, so that never loads. */
+export const ACTIONS: Record<string, Entry> = {};
+for (const list of [SITE_ACTIONS, MORE, REST]) for (const [k, e] of Object.entries(list)) {
+  if (Object.prototype.hasOwnProperty.call(ACTIONS, k)) throw new Error(`Two connector actions are called ${k}`);
+  ACTIONS[k] = e;
+}
 
 const argsJson = new Map<string, unknown>();
 /** The function's argument validator, as Convex exports it. */

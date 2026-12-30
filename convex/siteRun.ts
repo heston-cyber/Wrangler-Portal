@@ -210,7 +210,7 @@ export async function runAction(ctx: ActionCtx, action: string, args: Record<str
       return await ctx.runAction(ref as never, (a ?? {}) as never);
     }) as ActionCtx["runAction"],
     vectorSearch: (async () => { throw NO_STEP("a search"); }) as unknown as ActionCtx["vectorSearch"],
-    scheduler: { runAfter: async () => { throw NO_STEP("a later job"); }, runAt: async () => { throw NO_STEP("a later job"); }, cancel: async () => { throw NO_STEP("a later job"); } } as unknown as Scheduler,
+    scheduler: { runAfter: async (ms: number, ref: unknown, a?: unknown) => { if (!STEP_ACTIONS.has(step(ref))) throw NO_STEP("a later job"); return await ctx.scheduler.runAfter(ms, ref as never, (a ?? {}) as never); }, runAt: async () => { throw NO_STEP("a later job"); }, cancel: async () => { throw NO_STEP("a later job"); } } as unknown as Scheduler,
   };
   return told(e, await e.fn._handler(inner, args));
 }

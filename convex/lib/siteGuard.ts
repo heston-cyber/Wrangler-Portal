@@ -74,7 +74,7 @@ const REACHING_TABLES: Record<string, string> = {
 };
 
 /** Records whose own words go out when they're sent or shared: read for money links before anything leaves. */
-const WORDS_TABLES = new Set(["inboxNotes", "messages", "briefings", "creativeDocs", "wsBuilds", "callSheets", "fileRequests", "briefs", "canvases", "shoots", "vendorBookings", "tasks", "channelMessages", "posts", "postBodies",
+const WORDS_TABLES = new Set(["notes", "replies", "inboxNotes", "messages", "briefings", "creativeDocs", "wsBuilds", "callSheets", "fileRequests", "briefs", "canvases", "shoots", "vendorBookings", "tasks", "channelMessages", "posts", "postBodies",
   "mktBlasts", "mktIdeas", "mktKits", "mktArticles", "mktArticleBodies", "mktPackets", "workNotes", "workNoteBodies", "meetings", "meetingBodies", "calendarEvents", "deliveries", "deliveryItems", "brandKits", "versions", "videos", "placeLinks", "links", "listTemplates", "taskTemplates", "todoLists"]);
 /** Where a record keeps its words when they aren't on it. */
 const BODIES: Array<[string, string, string]> = [["posts", "postBodies", "by_post"], ["mktArticles", "mktArticleBodies", "by_article"], ["workNotes", "workNoteBodies", "by_note"], ["meetings", "meetingBodies", "by_meeting"]];

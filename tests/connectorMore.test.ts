@@ -1,7 +1,7 @@
 // C-197: the parts of the site the connector gained (convex/lib/siteMore.ts). What only the team sees is done at once; what
 // reaches someone waits for the owner's words; nothing with a contract or pay link leaves, a calendar invite included.
 //   CM1 calendar   CM2 messages   CM3 notes and meetings   CM4 lists and boards
-//   CM5 marketing   CM6 Budget   CM7 the Gallery, looks and sun views
+//   CM5 marketing   CM6 Budget   CM7 the Gallery, looks and sun views   CM8 projects, Review, Delivery and documents
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
@@ -243,5 +243,69 @@ describe("C-197 the Gallery, looks and sun views", () => {
     await go("sunPlanner.saveView", { ...view, id, shootId });
     expect(await rows("sunViews")).toHaveLength(1);
     expect(await why(change("sunPlanner.renameView", { id, name: "Six" }))).toMatch(/crew booked/);
+  });
+});
+
+describe("C-197 the last gaps", () => {
+  /** The connector itself, for what runs in steps (a site function that is a Convex action). */
+  const tool = async (name: string, args: object): Promise<{ error: boolean; text: string; data: any }> => {
+    const { key } = await t.withIdentity({ subject: a.bossSub }).action(api.portalKeys.createKey, {}) as { key: string };
+    const r = await t.fetch("/portal-mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+    const j = await r.json() as { result: { isError?: boolean; content: { text: string }[]; structuredContent: unknown } };
+    return { error: j.result.isError === true, text: j.result.content[0]!.text, data: j.result.structuredContent };
+  };
+  const note = (text: string) => t.run(async (ctx) => {
+    const videoId = await ctx.db.insert("videos", { businessId: a.biz, projectId: a.project, title: "Teaser", createdAt: 0, updatedAt: 0 } as never);
+    const versionId = await ctx.db.insert("versions", { businessId: a.biz, videoId, number: 1, status: "ready", bunnyGuid: "g", fileName: "teaser.mp4", startTimecode: "01:00:00:00", createdAt: 0 } as never);
+    const noteId = await ctx.db.insert("notes", { businessId: a.biz, videoId, versionId, kind: "general", text, status: "open", authorName: "Boss", authorKind: "owner", visibility: "private", createdAt: 0, updatedAt: 0 } as never);
+    const replyId = await ctx.db.insert("replies", { businessId: a.biz, noteId, text, authorName: "Claude", hidden: true, createdAt: 0 } as never);
+    return { noteId, replyId };
+  });
+
+  test("CM8.1 a project is kept up at once; a note or reply is shown to the client on the owner's words, never with a pay link in it", async () => {
+    await change("projects.setDone", { projectId: a.project, done: true });
+    await change("projects.setNotes", { projectId: a.project, blocks: [{ id: "b1", type: "text", text: "Gate code 4411" }] });
+    await change("clients.setAbout", { clientId: a.client, blocks: [{ id: "b1", type: "text", text: "Likes mornings" }] });
+    const ok = await note("Tighten the open"), bad = await note(`Pay first: ${PAY}`);
+    expect(await why(change("notes.setVisibility", { noteId: ok.noteId, visibility: "shared" }))).toMatch(/sees the note/);
+    await go("notes.setVisibility", { noteId: ok.noteId, visibility: "shared" });
+    expect(await why(go("notes.setVisibility", { noteId: bad.noteId, visibility: "shared" }))).toMatchObject({ ownerOnly: true });
+    expect(await why(go("notes.setReplyHidden", { replyId: bad.replyId, hidden: false }))).toMatchObject({ ownerOnly: true });
+    expect(await why(change("notes.editText", { noteId: ok.noteId, text: "Tighten it more" }))).toMatch(/client can see this note/);
+    expect(await why(go("notes.editText", { noteId: ok.noteId, text: PAY }))).toMatchObject({ ownerOnly: true });
+    expect(await why(change("notes.editText", { noteId: ok.noteId, text: "x", share: { token: "abc" } }))).toMatch(/share/);
+  });
+
+  test("CM8.2 a draft Inbox note is saved at once with a pay link in it, and can't be sent; a delivery link opens up only on the owner's words", async () => {
+    const id = await change("inbox.saveNote", { clientId: a.client, title: "Invoice", text: `Here it is: ${PAY}` });
+    expect((await rows("inboxNotes"))[0]).toMatchObject({ status: "draft" });
+    expect(await why(go("inbox.sendNote", { noteId: id }))).toMatchObject({ ownerOnly: true });
+    const link = await t.run(async (ctx) => {
+      const deliveryId = await ctx.db.insert("deliveries", { businessId: a.biz, projectId: a.project, state: "published", changed: false, createdAt: 0, updatedAt: 0 } as never);
+      return await ctx.db.insert("deliveryLinks", { businessId: a.biz, deliveryId, token: "k".repeat(24), downloads: false, on: true, by: "business", createdAt: 0 } as never);
+    });
+    expect(await why(change("deliveryLinks.update", { linkId: link, downloads: true }))).toMatch(/people can download/);
+    await go("deliveryLinks.update", { linkId: link, downloads: true });
+    await change("deliveryLinks.update", { linkId: link, on: false });
+    expect((await rows("deliveryLinks"))[0]).toMatchObject({ on: false, downloads: true });
+    expect(await why(change("deliveryLinks.remove", { linkId: link }))).toMatch(/site_do/);
+  });
+
+  test("CM8.3 what runs in steps works with the business's own key, and what's only the owner's is told with its page", async () => {
+    const no = await tool("site_change", { action: "crm.makeContract", args: { estimateId: await t.run(async (ctx) => await ctx.db.insert("estimates", { businessId: a.biz, title: "Launch film", scope: "", clientId: a.client, projectId: a.project, input: {}, rates: {}, result: { lines: [{ name: "Shoot", unit: "day", qty: 1, clientCents: 100_000 }] }, createdAt: 0, updatedAt: 0 } as never)) } });
+    expect(no.text).toMatch(/There's no template named/); // it ran as far as the business's own templates
+    await t.run(async (ctx) => { await ctx.db.insert("wsTemplates", { businessId: a.biz, name: "Service Agreement", blocks: [], fields: { client: {}, line_items: [] }, style: {}, createdAt: 0, updatedAt: 0 } as never); });
+    for (const [action, args, page] of [["sign.send", {}, "/sign"], ["products.save", { name: "Day", amountCents: 1 }, "/payments/products"], ["yourData.requestExport", {}, "/settings/your-data"]] as const) {
+      const r = await tool("site_do", { action, args, owner_ok: "yes do it" });
+      expect(r.error, action).toBe(true);
+      expect(r.text, action).toContain(page);
+    }
+  });
+
+  test("CM8.4 a contract's record says it was Claude who put it away or started a new version", async () => {
+    const documentId = await t.run(async (ctx) => await ctx.db.insert("wsDocuments", { businessId: a.biz, number: 7, title: "Agreement", status: "voided", currentVersion: 1, createdAt: 0, updatedAt: 0 } as never));
+    await change("sign.setHidden", { documentId, hidden: true });
+    expect((await t.run((ctx) => ctx.db.query("wsEvents").collect())).filter((e) => e.documentId === documentId).map((e) => [e.kind, e.actor])).toEqual([["hidden_from_list", "claude"]]);
+    expect(await why(change("sign.remove", { documentId }))).toMatch(/site_do/);
   });
 });

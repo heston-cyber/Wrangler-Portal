@@ -68,6 +68,9 @@ function withOwner(signers: LayoutSigner[], sig: Doc<"wsOwnerSignatures"> | null
   return signers.map((s) => s.key === OWNER_KEY ? { key: OWNER_KEY, name: sig?.name ?? "The owner", email: ownerEmail, title: sig?.title ?? undefined, order: s.order } : { ...s, name: cleanLine(s.name), email: s.email.trim().toLowerCase(), title: cleanLine(s.title) || undefined });
 }
 
+/** Who the trail says did it: the owner, or Claude when the owner's connector did (C-197). */
+const actorOf = (ctx: MutationCtx) => ((ctx as { viaClaude?: boolean }).viaClaude ? "claude" : OWNER_KEY);
+
 // ---------- reading ----------
 
 export const list = query({
@@ -298,7 +301,7 @@ export const revise = mutation({
       hasTextLayer: cur.hasTextLayer, signers: cur.signers, boxes: cur.boxes, signingOrder: cur.signingOrder, payment: cur.payment, createdAt: now, updatedAt: now,
     });
     await ctx.db.patch(documentId, { status: "draft", currentVersion: number, updatedAt: now, sentAt: undefined, sentVersion: undefined, expiresAt: undefined, voidedAt: undefined, voidReason: undefined });
-    await appendEvent(ctx, documentId, { kind: "new_version", actor: OWNER_KEY, versionNumber: number, detail: `Version ${number} started from version ${cur.number} (same file). Version ${cur.number} stays as it was.` });
+    await appendEvent(ctx, documentId, { kind: "new_version", actor: actorOf(ctx), versionNumber: number, detail: `Version ${number} started from version ${cur.number} (same file). Version ${cur.number} stays as it was.` });
     return { versionNumber: number };
   },
 });
@@ -376,7 +379,7 @@ export const setHidden = mutation({
     if (!doc) throw new ConvexError("That document doesn't exist.");
     if (!!doc.hiddenAt === hidden) return null;
     await ctx.db.patch(documentId, { hiddenAt: hidden ? Date.now() : undefined });
-    await appendEvent(ctx, documentId, { kind: hidden ? "hidden_from_list" : "shown_in_list", actor: OWNER_KEY, versionNumber: doc.currentVersion, detail: hidden ? "Removed from the Docs list. The document and its record are kept." : "Put back in the Docs list." });
+    await appendEvent(ctx, documentId, { kind: hidden ? "hidden_from_list" : "shown_in_list", actor: actorOf(ctx), versionNumber: doc.currentVersion, detail: hidden ? "Removed from the Docs list. The document and its record are kept." : "Put back in the Docs list." });
     return null;
   },
 });

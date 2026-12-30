@@ -3,7 +3,7 @@
 import type { QueryCtx } from "../_generated/server";
 
 export type Mode = "read" | "change" | "ask" | "delete" | "owner";
-export type Area = "calendar" | "messages" | "notes" | "meetings" | "marketing" | "budget" | "looks" | "projects" | "production" | "crew" | "work" | "creative" | "delivery" | "money" | "sales" | "clients" | "settings" | "home";
+export type Area = "calendar" | "messages" | "notes" | "meetings" | "marketing" | "budget" | "looks" | "docs" | "projects" | "production" | "crew" | "work" | "creative" | "delivery" | "money" | "sales" | "clients" | "settings" | "home";
 /** A registered Convex function, as the runtime keeps it. */
 export type SiteFn = { _handler: (ctx: unknown, args: unknown) => Promise<unknown>; exportArgs: () => string; isQuery?: boolean; isMutation?: boolean; isAction?: boolean };
 export type Args = Record<string, unknown>;
@@ -56,6 +56,7 @@ export const own = (area: Area, f: unknown, does: string, at: string): Entry => 
 export const del = (area: Area, f: unknown, does: string, note?: string): Entry => ({ mode: "delete", area, does, fn: fn(f), ...(note ? { note } : {}) });
 
 export const AREAS: Record<Area, string> = {
+  docs: "Documents: templates, clauses, looks and fonts, and tidying the Contracts list (contracts themselves: list_documents, create_draft, create_document and the other Sign tools). Approving, sending and signing are the owner's",
   projects: "Projects: the list, a project's page, stage, next step, dates, rounds, final files",
   production: "Production: shoots, call sheets, shot lists, releases (prepared; signed in person), gear, packing lists, locations",
   crew: "Crew: vendors, bookings, briefings",

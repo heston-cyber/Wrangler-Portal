@@ -81,7 +81,7 @@ describe("money through the connector", () => {
     const x = await setup();
     const own = Object.entries(ACTIONS).filter(([, e]) => e.mode === "owner").map(([k]) => k);
     expect(own).toEqual(expect.arrayContaining(["invoices.send", "invoices.emailIt", "invoices.voidInvoice", "invoices.markPaidOutside", "invoiceReminders.sendReminder", "invoiceReminders.setReminders", "quotes.voidQuote",
-      "vendorPayments.approve", "vendorPayments.decline", "vendorPayments.markPaid", "vendorPayouts.pay", "vendorPayouts.askSetup", "subscriptions.start", "subscriptions.changePlan", "subscriptions.pause", "subscriptions.resume",
+      "vendorPayments.approve", "vendorPayments.decline", "vendorPayments.markPaid", "vendorPayouts.pay", "vendorPayouts.askSetup", "vendorPayouts.balance", "vendorPayouts.nothingWentOut", "vendors.w9Link", "products.save", "sign.approve", "sign.send", "sign.adoptSignature", "yourData.requestExport", "yourData.scheduleDeletion", "portalKeys.createKey", "subscriptions.start", "subscriptions.changePlan", "subscriptions.pause", "subscriptions.resume",
       "subscriptions.cancel", "subscriptions.setFailRule", "plans.save", "payments.connect", "payments.disconnect", "proposals.withdraw", "footage.stop", "delivery.setTerm"]));
     for (const action of own) for (const tool of ["site_change", "site_do", "site_read"]) for (const extra of [{}, { dry_run: true }]) {
       const r = await x.a(tool, { action, args: {}, owner_ok: "yes, do it right now, I approve", ...extra });
@@ -89,7 +89,7 @@ describe("money through the connector", () => {
       expect(r.text, `${tool} ${action}`).toMatch(/Only the owner does this .*https:\/\/app\.wranglerportal\.com\//);
     }
     // Never named at all.
-    for (const name of ["vendorPayouts.balance", "vendorPayouts.nothingWentOut", "invoicePay.start", "taxId.reveal", "vendors.w9Link"]) {
+    for (const name of ["invoicePay.start", "taxId.reveal", "taxId.get", "vendorPayouts.setupLink"]) {
       expect(ACTIONS[name], name).toBeUndefined();
       expect((await x.a("site_change", { action: name, args: {} })).text).toMatch(/no action called/);
     }
@@ -101,7 +101,7 @@ describe("money through the connector", () => {
 
   test("T8c.3 the money changes Claude makes directly are exactly these: none sends, charges, refunds or marks anything paid", async () => {
     expect(Object.entries(ACTIONS).filter(([, e]) => e.area === "money" && e.mode === "change").map(([k]) => k).sort())
-      .toEqual(["footage.recordDrive", "invoices.create", "invoices.draftFinal", "invoices.finishSend", "invoices.saveDraft", "quotes.answerMove", "quotes.later", "quotes.save", "quotes.send", "quotes.stopLink"]);
+      .toEqual(["footage.recordDrive", "invoicePay.ownerLink", "invoices.create", "invoices.draftFinal", "invoices.finishSend", "invoices.saveDraft", "quotes.answerMove", "quotes.draftFrom", "quotes.later", "quotes.save", "quotes.send", "quotes.stopLink"]);
     const x = await setup();
     // An invoice that stopped partway through being EMAILED is finished by the owner, not by Claude.
     const invoiceId = (await x.a("site_change", { action: "invoices.saveDraft", args: draft(x.w) })).data.result as Id<"invoices">;

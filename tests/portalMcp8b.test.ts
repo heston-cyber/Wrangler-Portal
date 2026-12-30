@@ -207,8 +207,8 @@ describe("Phase 8b · the site through the connector", () => {
     const text = JSON.stringify(v.data);
     expect(text).not.toContain("w9-jordan.pdf");
     expect(text).toContain("Jordan Ellis");
-    expect((await x.a("site_read", { action: "vendors.w9Link", args: {} })).text).toMatch(/no action called/);
-    expect((await x.a("site_change", { action: "releases.handOver", args: {} })).text).toMatch(/no action called/);
+    expect((await x.a("site_read", { action: "vendors.w9Link", args: {} })).text).toMatch(/Only the owner does this/);
+    expect((await x.a("site_change", { action: "releases.handOver", args: {} })).text).toMatch(/Only the owner does this/);
     expect((await x.a("site_change", { action: "shotLists.addShots", args: { setupId: "nope", text: 3 } })).text).toMatch(/args\.(setupId|text) should be/);
     expect((await x.a("site_change", { action: "shotLists.create", args: { projectId: x.w.p, sneaky: true } })).text).toMatch(/sneaky isn't one of/);
     expect((await x.a("site_change", { action: "toString", args: {} })).text).toMatch(/no action called/);
